@@ -35,17 +35,22 @@ object Detect {
         "pizzaboy", "myboy", "myoldboy", "snes9x", "nostalgiaemulator", "scummvm", "winlator", "gamehub", "gamenative", "cemu", "emulator",
     )
     private const val DAY = 24 * 60 * 60 * 1000L
+    private const val RETROARCH = "com.retroarch"
 
     fun isEmulator(app: String) = EMULATORS.any { it in app.lowercase() }
     private fun sameApp(a: String, b: String) = a == b || a.startsWith("com.retroarch") && b.startsWith("com.retroarch")
 
-    /** [front] is null when no app is in front, and [canSeeFront] is false when Android has not been asked to tell. */
+    /**
+     * [front] is null when no app is in front, and [canSeeFront] is false when Android has not been asked to tell.
+     * RetroArch's record covers every game it opens, so its last one counts however old it looks.
+     */
     fun decide(now: Long, canSeeFront: Boolean, front: Front?, started: List<Started>): Playing? {
         val recent = started.filter { now - it.time < DAY }
         if (!canSeeFront) return recent.maxByOrNull { it.time }?.let { Playing(it.title, null) }
         if (front == null) return null
         if (isEmulator(front.app)) {
-            return Playing(recent.filter { sameApp(it.app, front.app) }.maxByOrNull { it.time }?.title, front.label)
+            val known = started.filter { sameApp(it.app, front.app) && (it in recent || it.app == RETROARCH) }
+            return Playing(known.maxByOrNull { it.time }?.title, front.label)
         }
         return if (front.isGame) Playing(front.label, front.label) else null
     }
@@ -61,15 +66,15 @@ object Detect {
         return if (title.isEmpty()) null else Started(title, time, app)
     }
 
-    /** RetroArch puts the latest game first in its history. The entries have no time, so use the file's. */
-    fun retroArch(history: String, modified: Long): Started? {
+    /** RetroArch puts the latest game first in its history. The entries have no time, so [time] says when it was noticed. */
+    fun retroArch(history: String, time: Long): Started? {
         val item = try {
             JSONObject(history).getJSONArray("items").optJSONObject(0) ?: return null
         } catch (e: JSONException) {
             return null // Being written right now, or an old format.
         }
         val title = item.optString("label").ifBlank { title(item.optString("path")) }
-        return if (title.isBlank()) null else Started(title, modified, "com.retroarch")
+        return if (title.isBlank()) null else Started(title, time, RETROARCH)
     }
 
     /** "/roms/GBA/Castlevania - Circle of the Moon (USA).zip" becomes "Castlevania - Circle of the Moon". */
@@ -103,12 +108,26 @@ object Watcher {
     }
 
     fun look(c: Context, s: Settings): Playing? {
-        val started = listOfNotNull(
-            s.cocoonFolder?.let { read(c, it, COCOON) }?.let { (text, _) -> Detect.cocoon(text) },
-            s.retroArchFolder?.let { read(c, it, RETROARCH) }?.let { (text, time) -> Detect.retroArch(text, time) },
-        )
+        val started = listOfNotNull(cocoon(c, s), retroArch(c, s))
         val sees = canSeeFront(c)
         return Detect.decide(System.currentTimeMillis(), sees, if (sees) front(c) else null, started)
+    }
+
+    fun cocoon(c: Context, s: Settings) = s.cocoonFolder?.let { read(c, it, COCOON) }?.let { (text, _) -> Detect.cocoon(text) }
+
+    /**
+     * On some devices, the Thor among them, RetroArch rewrites its history without the file's date changing.
+     * So remember the last game seen, and take a different one as started now.
+     */
+    fun retroArch(c: Context, s: Settings): Started? {
+        val (text, modified) = s.retroArchFolder?.let { read(c, it, RETROARCH) } ?: return null
+        val last = Detect.retroArch(text, modified) ?: return null
+        val memory = c.getSharedPreferences("detection", Context.MODE_PRIVATE)
+        val seen = memory.getString("title", null)
+        if (seen == last.title) return last.copy(time = maxOf(modified, memory.getLong("time", 0)))
+        val time = if (seen == null) modified else System.currentTimeMillis()
+        memory.edit().putString("title", last.title).putLong("time", time).apply()
+        return last.copy(time = time)
     }
 
     /** Whether a folder the person picked holds the file we need. */

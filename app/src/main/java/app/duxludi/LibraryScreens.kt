@@ -70,6 +70,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
+import java.text.DateFormat
 
 @Composable
 fun Header(title: String, onBack: (() -> Unit)?, tools: @Composable RowScope.() -> Unit = {}) =
@@ -134,11 +135,12 @@ private fun NowPlayingRow(app: MainActivity) {
         }
         return
     }
-    val title = playing.title ?: return Text(
-        "${playing.appLabel} is open, but it doesn't say which game it's running.", Modifier.padding(16.dp, 6.dp), color = quiet, fontSize = 14.sp,
-    )
-    val game = Detect.match(title, Library.games)
-    Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    val title = playing.title
+    val game = title?.let { Detect.match(it, Library.games) }
+    if (title == null) Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${playing.appLabel} is open, but it doesn't say which game it's running.", Modifier.weight(1f).padding(vertical = 6.dp), color = quiet, fontSize = 14.sp)
+        if (Library.games.isNotEmpty()) TextButton({ choosing = true }) { Text("Choose") }
+    } else Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Playing now", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
             Text(game?.name ?: Detect.title(title), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, lineHeight = 21.sp)
@@ -155,7 +157,7 @@ private fun NowPlayingRow(app: MainActivity) {
                 items(Library.games.sortedByDescending { it.opened }) { g ->
                     Text(g.name, Modifier.fillMaxWidth().clickable {
                         choosing = false
-                        Library.update(g.copy(roms = (g.roms + Detect.key(title)).distinct()))
+                        if (title != null) Library.update(g.copy(roms = (g.roms + Detect.key(title)).distinct()))
                         app.openGame(g)
                     }.padding(vertical = 14.dp))
                 }
@@ -433,7 +435,8 @@ private fun DetectionSettings(app: MainActivity) {
         onPauseOrDispose {}
     }
     @Composable
-    fun Folder(name: String, linked: String?, files: List<String>, save: (String?) -> Unit) {
+    fun Folder(name: String, linked: String?, files: List<String>, last: () -> Started?, save: (String?) -> Unit) {
+        val found by produceState<Started?>(null, linked) { value = withContext(Dispatchers.IO) { last() } }
         val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) scope.launch {
                 if (withContext(Dispatchers.IO) { Watcher.has(app, uri.toString(), files) }) {
@@ -443,13 +446,20 @@ private fun DetectionSettings(app: MainActivity) {
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(if (linked != null) "$name is linked" else "$name folder", Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text(if (linked != null) "$name is linked" else "$name folder")
+                found?.let {
+                    // RetroArch doesn't record when, but an old date shows that the wrong copy of Cocoon's folder is linked.
+                    val date = if (name == "Cocoon") ", " + DateFormat.getDateInstance(DateFormat.MEDIUM).format(it.time) else ""
+                    Text("Last game: ${Detect.title(it.title)}$date", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
             if (linked != null) TextButton({ save(null) }) { Text("Unlink") } else Button({ pick.launch(Watcher.pickerStart(name)) }) { Text("Link") }
         }
     }
-    Text("Link the folder of each app you start games with. Dux Ludi reads its record of the games you started, and only on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Folder("RetroArch", s.retroArchFolder, Watcher.RETROARCH) { Library.update(Library.settings.copy(retroArchFolder = it)) }
-    Folder("Cocoon", s.cocoonFolder, Watcher.COCOON) { Library.update(Library.settings.copy(cocoonFolder = it)) }
+    Text("Link RetroArch to detect the games it runs, also when Avalon or another launcher starts them. If you use Cocoon, link it too, for games in other emulators. The records stay on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Folder("RetroArch", s.retroArchFolder, Watcher.RETROARCH, { Watcher.retroArch(app, Library.settings) }) { Library.update(Library.settings.copy(retroArchFolder = it)) }
+    Folder("Cocoon", s.cocoonFolder, Watcher.COCOON, { Watcher.cocoon(app, Library.settings) }) { Library.update(Library.settings.copy(cocoonFolder = it)) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("See which app is open")

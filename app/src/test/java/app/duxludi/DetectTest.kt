@@ -57,6 +57,13 @@ class DetectTest {
         assertEquals(Playing(null, "Dolphin"), Detect.decide(now, true, Front("com.joeyos.dolphinemu", "Dolphin", true), started))
     }
 
+    @Test fun trustsRetroArchsHistoryHoweverOldItsFileLooks() {
+        val stuck = Started("Adventure", now - 500_000_000, "com.retroarch")
+        val oldLaunch = Started("Old launch", now - 400_000_000, "com.retroarch.aarch64")
+        assertEquals("Adventure", Detect.decide(now, true, retro, listOf(stuck, oldLaunch))!!.title)
+        assertNull(Detect.decide(now, false, null, listOf(stuck)))
+    }
+
     @Test fun handlesAndroidGamesAndOtherApps() {
         assertEquals("Stardew Valley", Detect.decide(now, true, Front("com.chucklefish.stardewvalley", "Stardew Valley", true), emptyList())!!.title)
         val old = listOf(Started("Quit game", now - 10, "com.retroarch"))

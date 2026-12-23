@@ -59,6 +59,7 @@ class MainActivity : ComponentActivity() {
     var playing by mutableStateOf<Playing?>(null)
         private set
     private var followed: String? = null
+    private var openedByItself: Place? = null
 
     /** Opens the guide last read for [game], or its page if there is none. */
     fun openGame(game: Game) {
@@ -71,10 +72,14 @@ class MainActivity : ComponentActivity() {
             val found = withContext(Dispatchers.IO) { Watcher.look(this@MainActivity, Library.settings) }
             playing = found
             val title = found?.title
-            // Only from the library page, and once per game, so it never pulls anyone out of a guide.
-            if (title != null && title != followed && places.last() == Place.Home && Library.settings.follow && incoming.isEmpty()) {
+            // Once per game, and only from the library or a page this opened, so it never pulls anyone out of a guide they chose.
+            val free = places.last() == Place.Home || places.last() == openedByItself
+            if (title != null && title != followed && free && Library.settings.follow && incoming.isEmpty()) {
                 followed = title
-                Detect.match(title, Library.games)?.let { openGame(it) }
+                Detect.match(title, Library.games)?.let {
+                    openGame(it)
+                    openedByItself = places.last()
+                }
             }
             delay(4000)
         }

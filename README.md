@@ -6,7 +6,7 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Reflows old fixed-width text guides to fit the screen, and leaves maps and tables as they were
 - Finds sections, searches, bookmarks, and remembers your place
 - Draws, circles and labels things on maps, PDFs and comics
-- Detects the game you are playing from RetroArch, Cocoon or Android, and opens its guide
+- Detects the game you are playing from RetroArch (also when Avalon or another launcher starts it), Cocoon or Android, and opens its guide
 - Ten themes, including one that is pure black for OLED screens
 - Shows your RetroAchievements progress beside your guides
 - Finds and downloads scanned manuals from the Internet Archive
