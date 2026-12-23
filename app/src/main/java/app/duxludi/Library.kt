@@ -20,7 +20,8 @@ import java.util.zip.ZipOutputStream
 
 enum class Kind(val label: String) { TEXT("TXT"), HTML("Web page"), PDF("PDF"), COMIC("CBZ"), IMAGE("Image") }
 
-data class Game(val id: String, val name: String, val cover: String? = null, val opened: Long = 0, /** Keys of other titles this game goes by. */ val roms: List<String> = emptyList())
+data class Game(val id: String, val name: String, val cover: String? = null, val opened: Long = 0, /** Keys of other titles this game goes by. */ val roms: List<String> = emptyList(),
+    /** This game's number on RetroAchievements. */ val retroId: Int? = null, /** Don't guess the number; the last guess was wrong. */ val retroAsk: Boolean = false)
 
 data class CheckItem(val text: String, val done: Boolean)
 
@@ -43,6 +44,8 @@ data class Guide(
     val reflow: Boolean = true,
     val bookmarks: List<Float> = emptyList(),
     val darkPages: Boolean = false,
+    /** Language code to translate this guide to. */
+    val translateTo: String? = null,
 )
 
 data class Settings(
@@ -61,6 +64,8 @@ data class Settings(
     /** Go to the detected game's guide without asking. */
     val follow: Boolean = true,
     val detectionHint: Boolean = true,
+    /** The language last picked for translating guides. */
+    val translateTo: String? = null,
 )
 
 /** All saved data. Every window of the app runs in one process and shares this, so both screens stay in step. */
@@ -182,13 +187,13 @@ object Library {
         put("version", 1)
         put("games", JSONArray(games.map {
             JSONObject().put("id", it.id).put("name", it.name).putOpt("cover", it.cover).put("opened", it.opened)
-                .put("roms", JSONArray(it.roms))
+                .put("roms", JSONArray(it.roms)).putOpt("retroId", it.retroId).put("retroAsk", it.retroAsk)
         }))
         put("guides", JSONArray(guides.map {
             JSONObject().put("id", it.id).put("game", it.gameId).put("title", it.title).put("kind", it.kind.name)
                 .put("file", it.file).putOpt("source", it.source).put("position", it.position.toDouble())
                 .put("progress", it.progress.toDouble()).put("opened", it.opened).putOpt("textSize", it.textSize)
-                .putOpt("font", it.font).put("reflow", it.reflow).put("darkPages", it.darkPages)
+                .putOpt("font", it.font).put("reflow", it.reflow).put("darkPages", it.darkPages).putOpt("translateTo", it.translateTo)
                 .put("bookmarks", JSONArray(it.bookmarks.map { b -> b.toDouble() }))
         }))
         put("checklists", JSONObject().also { all ->
@@ -200,14 +205,15 @@ object Library {
             JSONObject().put("theme", it.theme).put("textSize", it.textSize).put("font", it.font).put("justify", it.justify)
                 .put("keepScreenOn", it.keepScreenOn).put("handsOff", it.handsOff).put("smallScreenFirst", it.smallScreenFirst)
                 .putOpt("cocoonFolder", it.cocoonFolder).putOpt("retroArchFolder", it.retroArchFolder).put("follow", it.follow)
-                .put("detectionHint", it.detectionHint)
+                .put("detectionHint", it.detectionHint).putOpt("translateTo", it.translateTo)
         })
     }
 
     private fun fromJson(o: JSONObject) {
         val newGames = o.objects("games").map {
             Game(it.getString("id"), it.getString("name"), it.text("cover"), it.optLong("opened"),
-                it.optJSONArray("roms")?.let { a -> List(a.length()) { i -> a.getString(i) } }.orEmpty())
+                it.optJSONArray("roms")?.let { a -> List(a.length()) { i -> a.getString(i) } }.orEmpty(),
+                if (it.has("retroId")) it.getInt("retroId") else null, it.optBoolean("retroAsk"))
         }
         val newGuides = o.objects("guides").map {
             Guide(
@@ -216,7 +222,7 @@ object Library {
                 it.optDouble("progress", 0.0).toFloat(), it.optLong("opened"),
                 if (it.has("textSize")) it.getInt("textSize") else null, it.text("font"), it.optBoolean("reflow", true),
                 it.optJSONArray("bookmarks")?.let { a -> List(a.length()) { i -> a.getDouble(i).toFloat() } }.orEmpty(),
-                it.optBoolean("darkPages"),
+                it.optBoolean("darkPages"), it.text("translateTo"),
             )
         }
         val lists = o.optJSONObject("checklists") ?: JSONObject()
@@ -229,7 +235,7 @@ object Library {
                 it.optString("theme", d.theme), it.optInt("textSize", d.textSize), it.optString("font", d.font),
                 it.optBoolean("justify", d.justify), it.optBoolean("keepScreenOn", d.keepScreenOn),
                 it.optBoolean("handsOff", d.handsOff), it.optBoolean("smallScreenFirst", d.smallScreenFirst),
-                it.text("cocoonFolder"), it.text("retroArchFolder"), it.optBoolean("follow", d.follow), it.optBoolean("detectionHint", d.detectionHint),
+                it.text("cocoonFolder"), it.text("retroArchFolder"), it.optBoolean("follow", d.follow), it.optBoolean("detectionHint", d.detectionHint), it.text("translateTo"),
             )
         } ?: d
         games.clear(); games += newGames

@@ -145,6 +145,16 @@ class TextGuide(raw: String) {
             return drawn * 3 >= group.size
         }
 
+        /** Older Japanese guides use one of these. Kana in quantity shows the guess is right. */
+        private fun japanese(bytes: ByteArray): String? = listOf("windows-31j", "EUC-JP").firstNotNullOfOrNull { name ->
+            try {
+                Charset.forName(name).newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes)).toString().takeIf { t -> t.count { it in '\u3041'..'\u30FC' } * 10 > t.count { it > '\u007F' } }
+            } catch (e: java.nio.charset.CharacterCodingException) {
+                null
+            }
+        }
+
         /** Old guides are often Windows-1252, so fall back to it when the bytes are not valid UTF-8. */
         fun decode(bytes: ByteArray): String {
             if (bytes.size >= 2 && (bytes[0].toInt() and 0xFF) + (bytes[1].toInt() and 0xFF) == 0x1FD) {
@@ -154,7 +164,7 @@ class TextGuide(raw: String) {
                 Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
             } catch (e: java.nio.charset.CharacterCodingException) {
-                bytes.toString(Charset.forName("windows-1252"))
+                japanese(bytes) ?: bytes.toString(Charset.forName("windows-1252"))
             }.removePrefix("\uFEFF")
         }
     }

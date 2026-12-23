@@ -63,12 +63,14 @@ fun TextReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
         return
     }
     LaunchedEffect(loaded) { state.contents = loaded.sections.map { Entry(it.title, it.level, it.line.toFloat()) } }
+    LaunchedEffect(loaded) { state.passages = { withContext(Dispatchers.Default) { Ask.passages(loaded) } } }
+    val interpreter = rememberInterpreter(guide, state, remember(loaded) { loaded.reflowed.filter { it.type == Block.Type.PARAGRAPH }.drop(3).take(40).joinToString(" ") { it.text } })
     // A fresh list per layout, opened at the line that was being read.
-    androidx.compose.runtime.key(guide.reflow) { Lines(guide, loaded, state, onTap) }
+    androidx.compose.runtime.key(guide.reflow) { Lines(guide, loaded, state, interpreter, onTap) }
 }
 
 @Composable
-private fun Lines(guide: Guide, text: TextGuide, state: ReaderState, onTap: () -> Unit) {
+private fun Lines(guide: Guide, text: TextGuide, state: ReaderState, interpreter: Interpreter?, onTap: () -> Unit) {
     val blocks = if (guide.reflow) text.reflowed else text.original
     fun indexOf(line: Float): Int = blocks.indexOfLast { it.line <= line.toInt() }.coerceAtLeast(0)
     val list = rememberLazyListState(remember { indexOf(state.position) })
@@ -116,7 +118,8 @@ private fun Lines(guide: Guide, text: TextGuide, state: ReaderState, onTap: () -
         if (guide.reflow) {
             LazyColumn(state = list, contentPadding = PaddingValues(side, 12.dp), modifier = Modifier.fillMaxSize()) {
                 itemsIndexed(blocks) { i, block ->
-                    val shown = marked(block.text, query, colors.primary, colors.onPrimary)
+                    val words = if (block.type == Block.Type.FIXED) block.text else translated(block.text, interpreter)
+                    val shown = marked(words, query, colors.primary, colors.onPrimary)
                     when (block.type) {
                         Block.Type.HEADING -> Text(
                             shown, Modifier.padding(top = if (i == 0) 0.dp else 18.dp, bottom = 8.dp), color = colors.primary,

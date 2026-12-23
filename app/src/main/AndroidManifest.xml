@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Lets the app see which game or emulator is open. The person turns it on in Android's settings. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
@@ -14,8 +14,16 @@
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/DuxLudi"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/backup"
+        android:fullBackupContent="@xml/backup_old"
         android:largeHeap="true"
+        android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true">
+        <!-- Google's translation library reports usage statistics, so it only starts when someone turns translation on. -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

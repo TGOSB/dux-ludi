@@ -214,6 +214,15 @@ private fun GuideRow(app: MainActivity, guide: Guide, gameName: String? = null) 
 }
 
 @Composable
+fun LinkRow(title: String, detail: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(title)
+        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    HorizontalDivider()
+}
+
+@Composable
 fun GameScreen(app: MainActivity, gameId: String) {
     val game = Library.game(gameId) ?: return
     val scope = rememberCoroutineScope()
@@ -248,19 +257,14 @@ fun GameScreen(app: MainActivity, gameId: String) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Button({ app.go(Place.Web(gameId)) }) { Text("Find online") }
+                    OutlinedButton({ app.go(Place.Manuals(gameId)) }) { Text("Find manual") }
                     OutlinedButton({ files.launch(arrayOf("*/*")) }, enabled = !importing) { Text(if (importing) "Adding…" else "Add files") }
                 }
             }
             item {
                 val tasks = Library.checklist(gameId)
-                Row(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { app.go(Place.Tasks(gameId)) }.padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Checklist")
-                    Text(if (tasks.isEmpty()) "Empty" else "${tasks.count { it.done }} of ${tasks.size} done", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                HorizontalDivider()
+                LinkRow("Checklist", if (tasks.isEmpty()) "Empty" else "${tasks.count { it.done }} of ${tasks.size} done") { app.go(Place.Tasks(gameId)) }
+                AchievementsRow(app, game)
             }
             if (guides.isEmpty()) item { PanelNote("No guides yet.") }
             items(guides, key = { it.id }) { GuideRow(app, it) }
@@ -371,6 +375,16 @@ fun PreferencesScreen(app: MainActivity) {
             ThemePicker()
             Title("Game detection")
             DetectionSettings(app)
+            Title("Accounts")
+            var retro by remember { mutableStateOf(Accounts.get(app, Accounts.RETRO_NAME)) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (retro.isEmpty()) "RetroAchievements: connect from any game's page" else "RetroAchievements: $retro", Modifier.weight(1f))
+                if (retro.isNotEmpty()) TextButton({ Retro.disconnect(app); retro = "" }) { Text("Disconnect") }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Answers from guides", Modifier.weight(1f))
+                TextButton({ app.go(Place.AnswerSetup) }) { Text(if (Ask.ready(app)) "Change" else "Set up") }
+            }
             Title("Reading")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Text size", Modifier.weight(1f))

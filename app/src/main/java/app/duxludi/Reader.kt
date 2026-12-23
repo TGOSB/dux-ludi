@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +24,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -71,6 +73,12 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
     var match by mutableIntStateOf(0)
     var error by mutableStateOf<String?>(null)
     var panel by mutableStateOf(Panel.None)
+    /** A short line about work in progress, such as a language download. */
+    var notice by mutableStateOf<String?>(null)
+    var question by mutableStateOf("")
+    var answer by mutableStateOf<Answer?>(null)
+    var askProblem by mutableStateOf<String?>(null)
+    var asking by mutableStateOf(false)
     val markup = Markup()
     val panelOpen get() = panel != Panel.None
 
@@ -79,6 +87,10 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
     var goTo: suspend (Float) -> Unit = {}
     var search: (String) -> Unit = {}
     var showMatch: suspend (Int) -> Unit = {}
+    var passages: suspend () -> List<Passage> = { emptyList() }
+
+    /** Runs [work] for as long as the guide is open, whichever panel shows. */
+    fun launch(work: suspend CoroutineScope.() -> Unit) = scope.launch(block = work)
 
     /** The section being read: the last one that starts at or above the top of the screen. */
     val current get() = contents.indexOfLast { it.position <= position + 0.0005f }
@@ -99,7 +111,7 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
         scope.launch { showMatch(match) }
     }
 
-    enum class Panel { None, Contents, Search, Bookmarks, Display, Tasks }
+    enum class Panel { None, Contents, Search, Bookmarks, Display, Tasks, Ask }
 }
 
 @Composable
@@ -143,6 +155,7 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
             }
             state.error?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp), color = MaterialTheme.colorScheme.onSurface) }
         }
+        state.notice?.let { Text(it, Modifier.fillMaxWidth().raised().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
         if (state.panelOpen && state.panel != ReaderState.Panel.Search) {
             Panel(state, guide, app, Modifier.fillMaxWidth().weight(1.4f, fill = false))
         }
@@ -173,6 +186,7 @@ private fun ReaderBar(app: MainActivity, guide: Guide, state: ReaderState) {
             Tool(Icons.Next, "Next section", enabled = state.contents.isNotEmpty()) { state.section(1) }
             if (guide.kind == Kind.TEXT || guide.kind == Kind.HTML) {
                 Tool(Icons.Search, "Search") { state.panel = ReaderState.Panel.Search }
+                Tool(Icons.Ask, "Ask about this guide") { state.toggle(ReaderState.Panel.Ask) }
             } else {
                 Tool(Icons.Pen, "Draw and label") { state.panel = ReaderState.Panel.None; state.markup.on = true }
             }
@@ -239,6 +253,7 @@ private fun Panel(state: ReaderState, guide: Guide, app: MainActivity, modifier:
             ReaderState.Panel.Bookmarks -> BookmarksPanel(state, guide)
             ReaderState.Panel.Display -> DisplayPanel(state, guide, app)
             ReaderState.Panel.Tasks -> TasksPanel(guide.gameId)
+            ReaderState.Panel.Ask -> AskPanel(state, guide, app)
             else -> {}
         }
     }
@@ -307,6 +322,7 @@ private fun DisplayPanel(state: ReaderState, guide: Guide, app: MainActivity) = 
         }
         val font = guide.font ?: s.font
         Choices(FONTS.keys.toList(), FONTS.keys.indexOf(font)) { Library.update(guide.copy(font = FONTS.keys.elementAt(it))) }
+        TranslateSetting(guide)
     } else {
         Text("Pinch to zoom.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Toggle("Dark pages", "Turns white pages black. Pictures look like negatives.", guide.darkPages) { Library.update(guide.copy(darkPages = it)) }
@@ -317,8 +333,36 @@ private fun DisplayPanel(state: ReaderState, guide: Guide, app: MainActivity) = 
     }
     Row {
         TextButton({ state.panel = ReaderState.Panel.Tasks }) { Text("Checklist") }
+        TextButton({ app.go(Place.Achievements(guide.gameId)) }) { Text("Achievements") }
         if (Screens.other(app) != null) TextButton({ app.openOnOtherScreen(guide.id) }) { Text("Show on both screens") }
     }
+}
+
+@Composable
+private fun TranslateSetting(guide: Guide) {
+    var choosing by remember { mutableStateOf(false) }
+    val to = guide.translateTo ?: Library.settings.translateTo ?: Interpreter.home()
+    val name = java.util.Locale.forLanguageTag(to).displayLanguage
+    fun set(code: String?) = Library.update(guide.copy(translateTo = code, reflow = if (code != null) true else guide.reflow))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) { Toggle("Translate to $name", "Works on this device. Tables and maps stay as they are.", guide.translateTo != null) { set(if (it) to else null) } }
+        TextButton({ choosing = true }) { Text("Language") }
+    }
+    if (choosing) AlertDialog(
+        { choosing = false }, modifier = Modifier.dialogEdge(), title = { Text("Translate to") },
+        text = {
+            LazyColumn {
+                items(Interpreter.languages) { (code, label) ->
+                    Text(label, Modifier.fillMaxWidth().clickable {
+                        choosing = false
+                        Library.update(Library.settings.copy(translateTo = code))
+                        set(code)
+                    }.padding(vertical = 14.dp))
+                }
+            }
+        },
+        confirmButton = { TextButton({ choosing = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

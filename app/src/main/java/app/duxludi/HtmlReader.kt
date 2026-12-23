@@ -104,6 +104,7 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
             val top = all.minOfOrNull { it.getInt("l") } ?: 1
             state.contents = all.map { Entry(it.getString("t"), it.getInt("l") - top, it.getDouble("p").toFloat()) }
         }
+        state.passages = { Ask.split(readParts(web)) }
         state.scroll = { part -> web.evaluateJavascript("scrollBy({top: innerHeight * $part, behavior: 'smooth'})", null) }
         state.goTo = { to -> web.evaluateJavascript("scrollTo(0, $to * (document.documentElement.scrollHeight - innerHeight) + 1)", null) }
         state.search = { q ->
@@ -121,7 +122,59 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
             state.progress = state.position
         }
     }
+    var sample by remember(guide.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(ready, guide.translateTo) { if (ready && guide.translateTo != null) sample = readParts(web).joinToString(" ") { it.text }.take(4000) }
+    val interpreter = rememberInterpreter(guide, state, sample)
+    LaunchedEffect(interpreter) {
+        if (interpreter == null) return@LaunchedEffect
+        try {
+            val texts = JSONArray(web.run(PAGE_TEXTS) ?: "[]")
+            val first = web.run(PAGE_FIRST_VISIBLE)?.toIntOrNull() ?: 0
+            // From the spot being read to the end, then the part above it.
+            for (group in ((first until texts.length()) + (0 until first)).chunked(12)) {
+                val put = JSONArray(group.map { JSONArray().put(it).put(interpreter.translate(texts.getString(it))) })
+                web.run("duxPut($put)")
+            }
+            kotlinx.coroutines.awaitCancellation()
+        } finally {
+            if (!gone) web.evaluateJavascript("window.duxNodes && duxNodes.forEach(x => { x.n.textContent = x.o })", null)
+        }
+    }
     if (!gone) AndroidView({ web }, Modifier.fillMaxSize(), onRelease = { it.destroy() })
+}
+
+/** Finds the page's pieces of text, keeps them at hand for [duxPut], and returns them. */
+const val PAGE_TEXTS = """(() => {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, n =>
+        /\p{L}{2}/u.test(n.textContent) && !n.parentElement.closest('pre, code, script, style') ? 1 : 2);
+    window.duxNodes = [];
+    while (walk.nextNode()) duxNodes.push({ n: walk.currentNode, o: walk.currentNode.textContent });
+    window.duxPut = all => all.forEach(([i, t]) => {
+        const x = duxNodes[i]; x.n.textContent = x.o.match(/^\s*/)[0] + t.trim() + x.o.match(/\s*${'$'}/)[0]; });
+    return JSON.stringify(duxNodes.map(x => x.o.trim().replace(/\s+/g, ' '))); })()"""
+
+const val PAGE_FIRST_VISIBLE = """String(Math.max(0, duxNodes.findIndex(x => x.n.parentElement.getBoundingClientRect().bottom > 0)))"""
+
+/** The page's text by section: heading, text, and 0..1 position. */
+const val PAGE_PARTS = """(() => {
+    const range = Math.max(1, document.documentElement.scrollHeight - innerHeight), parts = [];
+    let now = { t: 'Start', x: '', p: 0 }; parts.push(now);
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, n => n.parentElement.closest('script, style') ? 2 : 1);
+    let heading = null;
+    while (walk.nextNode()) {
+        const n = walk.currentNode, h = n.parentElement.closest('h1,h2,h3,h4');
+        if (h) { if (h !== heading) { heading = h;
+            now = { t: h.textContent.trim().replace(/\s+/g, ' ').slice(0, 90), x: '', p: Math.min(1, (h.getBoundingClientRect().top + scrollY) / range) }; parts.push(now); } }
+        else now.x += n.textContent.replace(/[ \t]+/g, ' ') + ' ';
+    }
+    return JSON.stringify(parts.filter(p => p.x.trim())); })()"""
+
+private suspend fun WebView.run(script: String): String? = kotlinx.coroutines.suspendCancellableCoroutine { c ->
+    evaluateJavascript(script) { r -> if (c.isActive) c.resumeWith(Result.success(JSONArray("[$r]").let { if (it.isNull(0)) null else it.optString(0) })) }
+}
+
+private suspend fun readParts(web: WebView): List<Passage> = JSONArray(web.run(PAGE_PARTS) ?: "[]").let { a ->
+    List(a.length()) { a.getJSONObject(it) }.map { Passage(it.getString("t"), it.getString("x").trim(), it.getDouble("p").toFloat()) }
 }
 
 private fun serve(folder: File, request: WebResourceRequest): WebResourceResponse {

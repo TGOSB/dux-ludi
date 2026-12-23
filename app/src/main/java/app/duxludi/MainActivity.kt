@@ -36,6 +36,9 @@ sealed interface Place {
     data object Preferences : Place
     data class OfGame(val id: String) : Place
     data class Tasks(val gameId: String) : Place
+    data class Achievements(val gameId: String) : Place
+    data class Manuals(val gameId: String) : Place
+    data object AnswerSetup : Place
     data class Web(val gameId: String) : Place
     data class Reading(val guideId: String) : Place
 }
@@ -91,7 +94,8 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(bars, bars)
             }
             val place = places.last()
-            val reading = place is Place.Reading
+            // The achievement list only needs taps, so it can leave the controller with the game too.
+            val reading = place is Place.Reading || place is Place.Achievements && Library.game(place.gameId)?.retroId != null && Retro.connected(this)
             LaunchedEffect(reading, typing, Library.settings.handsOff) {
                 val handsOff = reading && !typing && Library.settings.handsOff && Screens.other(this@MainActivity) != null
                 setFlag(FLAG_NOT_FOCUSABLE, handsOff)
@@ -109,6 +113,9 @@ class MainActivity : ComponentActivity() {
                         Place.Preferences -> PreferencesScreen(this@MainActivity)
                         is Place.OfGame -> GameScreen(this@MainActivity, place.id)
                         is Place.Tasks -> ChecklistScreen(this@MainActivity, place.gameId)
+                        is Place.Achievements -> AchievementsScreen(this@MainActivity, place.gameId)
+                        is Place.Manuals -> ManualScreen(this@MainActivity, place.gameId)
+                        Place.AnswerSetup -> AnswerSetupScreen(this@MainActivity)
                         is Place.Web -> WebScreen(this@MainActivity, place.gameId)
                         is Place.Reading -> ReaderScreen(this@MainActivity, place.guideId)
                     }
@@ -175,7 +182,7 @@ class MainActivity : ComponentActivity() {
         val place = places.last()
         val moved = Screens.open(
             this, target, (place as? Place.Reading)?.guideId,
-            (place as? Place.OfGame)?.id ?: (place as? Place.Tasks)?.gameId ?: (place as? Place.Web)?.gameId,
+            (place as? Place.OfGame)?.id ?: (place as? Place.Tasks)?.gameId ?: (place as? Place.Web)?.gameId ?: (place as? Place.Achievements)?.gameId ?: (place as? Place.Manuals)?.gameId,
         )
         if (moved) finishAndRemoveTask() else say("This device won't open the app on the other screen")
     }

@@ -8,9 +8,24 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Draws, circles and labels things on maps, PDFs and comics
 - Detects the game you are playing from RetroArch, Cocoon or Android, and opens its guide
 - Ten themes, including one that is pure black for OLED screens
+- Shows your RetroAchievements progress beside your guides
+- Finds and downloads scanned manuals from the Internet Archive
+- Translates text and web guides on the device
+- Answers questions from the open guide, with your own Claude key or a model on your own computer
 - Saves guides from the web for reading offline, including guides spread over several pages
 - Opens on the smaller screen, and leaves the controller with the game while you read
-- No accounts, no ads, no tracking. The app only uses the internet when you browse for a guide, and what it reads to detect games stays on your device
+- No ads, and no account needed
+
+## Privacy
+
+Dux Ludi has no server and no statistics of its own. It goes online when you browse for guides or manuals, and for the parts you turn on:
+
+- **RetroAchievements** gets your user name and key.
+- **Answers** send your question and the closest parts of the guide to the service you chose.
+- **Translation** runs on the device with Google's ML Kit. It downloads languages from Google and
+  [reports usage statistics](https://developers.google.com/ml-kit/android-data-disclosure) to Google, but not until you turn it on.
+
+What the app reads to detect games, and the keys you type in, stay on the device.
 
 ## Build
 
