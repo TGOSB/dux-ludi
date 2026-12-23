@@ -1,0 +1,165 @@
+package app.duxludi
+
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Process
+import android.provider.DocumentsContract
+import org.json.JSONException
+import org.json.JSONObject
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.text.ParsePosition
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+/** A game some app says it started. [app] is the package that runs it. */
+data class Started(val title: String, val time: Long, val app: String)
+
+/** The app in front on the other screen. */
+data class Front(val app: String, val label: String, val isGame: Boolean)
+
+/** What is being played. [title] is null when an emulator is open but nothing says which game it runs. */
+data class Playing(val title: String?, val appLabel: String?)
+
+/** Reads the records that launchers and emulators leave, and works out the current game from them. */
+object Detect {
+    private val EMULATORS = listOf(
+        "com.retroarch", "duckstation", "dolphin", "azahar", "citra", "lime3ds", "ppsspp", "aethersx2", "nethersx2", "mupen64", "yabasanshiro",
+        "yabasanshioro", "rpcsx", "melonds", "drastic", "yuzu", "eden", "citron", "sudachi", "skyline", "vita3k", "flycast", "redream", "epsxe",
+        "pizzaboy", "myboy", "myoldboy", "snes9x", "nostalgiaemulator", "scummvm", "winlator", "gamehub", "gamenative", "cemu", "emulator",
+    )
+    private const val DAY = 24 * 60 * 60 * 1000L
+
+    fun isEmulator(app: String) = EMULATORS.any { it in app.lowercase() }
+    private fun sameApp(a: String, b: String) = a == b || a.startsWith("com.retroarch") && b.startsWith("com.retroarch")
+
+    /** [front] is null when no app is in front, and [canSeeFront] is false when Android has not been asked to tell. */
+    fun decide(now: Long, canSeeFront: Boolean, front: Front?, started: List<Started>): Playing? {
+        val recent = started.filter { now - it.time < DAY }
+        if (!canSeeFront) return recent.maxByOrNull { it.time }?.let { Playing(it.title, null) }
+        if (front == null) return null
+        if (isEmulator(front.app)) {
+            return Playing(recent.filter { sameApp(it.app, front.app) }.maxByOrNull { it.time }?.title, front.label)
+        }
+        return if (front.isGame) Playing(front.label, front.label) else null
+    }
+
+    /** Finds the last game in Cocoon's launch log. */
+    fun cocoon(log: String): Started? {
+        val block = log.split("══ Launch: ").drop(1).lastOrNull { !it.contains("Launch FAIL", ignoreCase = true) } ?: return null
+        val title = block.substringBefore(" ══").trim()
+        // The title line's own time comes before the split, so take the next one.
+        val stamp = Regex("""\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})]""").find(block)?.groupValues?.get(1) ?: return null
+        val time = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.ROOT).parse(stamp, ParsePosition(0))?.time ?: return null
+        val app = Regex("""Player: .*\(([\w.]+)/""").find(block)?.groupValues?.get(1).orEmpty()
+        return if (title.isEmpty()) null else Started(title, time, app)
+    }
+
+    /** RetroArch puts the latest game first in its history. The entries have no time, so use the file's. */
+    fun retroArch(history: String, modified: Long): Started? {
+        val item = try {
+            JSONObject(history).getJSONArray("items").optJSONObject(0) ?: return null
+        } catch (e: JSONException) {
+            return null // Being written right now, or an old format.
+        }
+        val title = item.optString("label").ifBlank { title(item.optString("path")) }
+        return if (title.isBlank()) null else Started(title, modified, "com.retroarch")
+    }
+
+    /** "/roms/GBA/Castlevania - Circle of the Moon (USA).zip" becomes "Castlevania - Circle of the Moon". */
+    fun title(path: String): String {
+        // Inside archives, RetroArch writes "game.zip#game.gba".
+        val name = path.substringBefore('#').substringAfterLast('/').replace(Regex("""\.[A-Za-z0-9]{1,5}$"""), "")
+        val bare = name.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").replace('_', ' ').trim().ifEmpty { name }
+        return Regex("""^(.+?), (The|A|An)\b(.*)$""").find(bare)?.let { "${it.groupValues[2]} ${it.groupValues[1]}${it.groupValues[3]}" } ?: bare
+    }
+
+    /** Two titles with the same key are the same game. */
+    fun key(title: String): String = java.text.Normalizer.normalize(title(title), java.text.Normalizer.Form.NFD).lowercase()
+        .replace(Regex("""\p{M}"""), "").replace("&", " and ").replace(Regex("""['’.]"""), "").replace(Regex("""[^a-z0-9]+"""), " ").trim()
+        .removePrefix("the ")
+
+    fun match(title: String, games: List<Game>): Game? {
+        val key = key(title)
+        return games.firstOrNull { key in it.roms } ?: games.firstOrNull { key(it.name) == key }
+    }
+}
+
+/** The parts that ask Android. All of it runs off the main thread. */
+object Watcher {
+    val COCOON = listOf("launch_debug.log")
+    val RETROARCH = listOf("playlists/builtin/content_history.lpl", "content_history.lpl", "playlists/content_history.lpl")
+
+    fun canSeeFront(c: Context): Boolean {
+        val ops = c.getSystemService(AppOpsManager::class.java)
+        @Suppress("DEPRECATION")
+        return ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), c.packageName) == AppOpsManager.MODE_ALLOWED
+    }
+
+    fun look(c: Context, s: Settings): Playing? {
+        val started = listOfNotNull(
+            s.cocoonFolder?.let { read(c, it, COCOON) }?.let { (text, _) -> Detect.cocoon(text) },
+            s.retroArchFolder?.let { read(c, it, RETROARCH) }?.let { (text, time) -> Detect.retroArch(text, time) },
+        )
+        val sees = canSeeFront(c)
+        return Detect.decide(System.currentTimeMillis(), sees, if (sees) front(c) else null, started)
+    }
+
+    /** Whether a folder the person picked holds the file we need. */
+    fun has(c: Context, folder: String, files: List<String>) = read(c, folder, files) != null
+
+    private fun read(c: Context, folder: String, files: List<String>): Pair<String, Long>? {
+        val tree = Uri.parse(folder)
+        for (file in files) {
+            val uri = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree).trimEnd('/') + "/" + file)
+            try {
+                val time = c.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: continue
+                val bytes = c.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
+                return bytes.toString(Charsets.UTF_8) to time
+            } catch (e: FileNotFoundException) {
+                continue
+            } catch (e: IllegalArgumentException) { // How the storage provider reports a missing file.
+                continue
+            } catch (e: IOException) {
+                continue
+            } catch (e: SecurityException) { // The folder's permission was taken back.
+                return null
+            }
+        }
+        return null
+    }
+
+    private fun front(c: Context): Front? {
+        val now = System.currentTimeMillis()
+        val events = c.getSystemService(UsageStatsManager::class.java).queryEvents(now - 12 * 60 * 60 * 1000L, now) ?: return null
+        val open = linkedMapOf<Pair<String, String?>, Long>()
+        val event = UsageEvents.Event()
+        while (events.getNextEvent(event)) {
+            val id = event.packageName to event.className
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> { open.remove(id); open[id] = event.timeStamp }
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> open.remove(id)
+                UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> open.clear()
+            }
+        }
+        val app = open.keys.map { it.first }.lastOrNull { it != c.packageName } ?: return null
+        val pm = c.packageManager
+        return try {
+            val info = pm.getApplicationInfo(app, 0)
+            Front(app, pm.getApplicationLabel(info).toString(), info.category == ApplicationInfo.CATEGORY_GAME)
+        } catch (e: PackageManager.NameNotFoundException) {
+            Front(app, app, false)
+        }
+    }
+
+    fun pickerStart(folder: String): Uri = DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$folder")
+
+    fun keepAccess(c: Context, uri: Uri) = c.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+}

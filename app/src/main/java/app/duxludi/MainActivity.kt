@@ -23,6 +23,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 sealed interface Place {
     data object Home : Place
@@ -45,12 +52,38 @@ class MainActivity : ComponentActivity() {
     /** True while the person types, because a window that refuses focus cannot show a keyboard. */
     var typing by mutableStateOf(false)
 
+    /** The game being played on the other screen, as far as anyone can tell. */
+    var playing by mutableStateOf<Playing?>(null)
+        private set
+    private var followed: String? = null
+
+    /** Opens the guide last read for [game], or its page if there is none. */
+    fun openGame(game: Game) {
+        val guide = Library.guidesOf(game.id).firstOrNull { it.opened > 0 } ?: Library.guidesOf(game.id).singleOrNull()
+        if (guide != null) goToGuide(guide.id) else go(Place.OfGame(game.id))
+    }
+
+    private suspend fun watch() {
+        while (true) {
+            val found = withContext(Dispatchers.IO) { Watcher.look(this@MainActivity, Library.settings) }
+            playing = found
+            val title = found?.title
+            // Only from the library page, and once per game, so it never pulls anyone out of a guide.
+            if (title != null && title != followed && places.last() == Place.Home && Library.settings.follow && incoming.isEmpty()) {
+                followed = title
+                Detect.match(title, Library.games)?.let { openGame(it) }
+            }
+            delay(4000)
+        }
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Library.load(this)
         if (state == null && movedToSmallScreen()) return
         if (state == null) startAt(intent) else state.getString(Screens.GUIDE)?.let { goToGuide(it) }
 
+        lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { watch() } }
         setContent {
             val look = Look.of(Library.settings.theme)
             LaunchedEffect(look) {

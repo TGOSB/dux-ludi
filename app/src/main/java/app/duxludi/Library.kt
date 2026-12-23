@@ -20,7 +20,7 @@ import java.util.zip.ZipOutputStream
 
 enum class Kind(val label: String) { TEXT("TXT"), HTML("Web page"), PDF("PDF"), COMIC("CBZ"), IMAGE("Image") }
 
-data class Game(val id: String, val name: String, val cover: String? = null, val opened: Long = 0)
+data class Game(val id: String, val name: String, val cover: String? = null, val opened: Long = 0, /** Keys of other titles this game goes by. */ val roms: List<String> = emptyList())
 
 data class CheckItem(val text: String, val done: Boolean)
 
@@ -55,6 +55,12 @@ data class Settings(
     val handsOff: Boolean = true,
     /** Move to the smaller screen on launch. */
     val smallScreenFirst: Boolean = true,
+    /** Folders the person linked, as Android's folder addresses. */
+    val cocoonFolder: String? = null,
+    val retroArchFolder: String? = null,
+    /** Go to the detected game's guide without asking. */
+    val follow: Boolean = true,
+    val detectionHint: Boolean = true,
 )
 
 /** All saved data. Every window of the app runs in one process and shares this, so both screens stay in step. */
@@ -176,6 +182,7 @@ object Library {
         put("version", 1)
         put("games", JSONArray(games.map {
             JSONObject().put("id", it.id).put("name", it.name).putOpt("cover", it.cover).put("opened", it.opened)
+                .put("roms", JSONArray(it.roms))
         }))
         put("guides", JSONArray(guides.map {
             JSONObject().put("id", it.id).put("game", it.gameId).put("title", it.title).put("kind", it.kind.name)
@@ -192,12 +199,15 @@ object Library {
         put("settings", settings.let {
             JSONObject().put("theme", it.theme).put("textSize", it.textSize).put("font", it.font).put("justify", it.justify)
                 .put("keepScreenOn", it.keepScreenOn).put("handsOff", it.handsOff).put("smallScreenFirst", it.smallScreenFirst)
+                .putOpt("cocoonFolder", it.cocoonFolder).putOpt("retroArchFolder", it.retroArchFolder).put("follow", it.follow)
+                .put("detectionHint", it.detectionHint)
         })
     }
 
     private fun fromJson(o: JSONObject) {
         val newGames = o.objects("games").map {
-            Game(it.getString("id"), it.getString("name"), it.text("cover"), it.optLong("opened"))
+            Game(it.getString("id"), it.getString("name"), it.text("cover"), it.optLong("opened"),
+                it.optJSONArray("roms")?.let { a -> List(a.length()) { i -> a.getString(i) } }.orEmpty())
         }
         val newGuides = o.objects("guides").map {
             Guide(
@@ -219,6 +229,7 @@ object Library {
                 it.optString("theme", d.theme), it.optInt("textSize", d.textSize), it.optString("font", d.font),
                 it.optBoolean("justify", d.justify), it.optBoolean("keepScreenOn", d.keepScreenOn),
                 it.optBoolean("handsOff", d.handsOff), it.optBoolean("smallScreenFirst", d.smallScreenFirst),
+                it.text("cocoonFolder"), it.text("retroArchFolder"), it.optBoolean("follow", d.follow), it.optBoolean("detectionHint", d.detectionHint),
             )
         } ?: d
         games.clear(); games += newGames
@@ -266,7 +277,10 @@ object Library {
 
     /** Replaces the library with the unpacked backup. */
     fun adopt(index: String) {
+        val here = settings
         fromJson(JSONObject(index))
+        // Folder permissions belong to this install, not to the backup.
+        settings = settings.copy(cocoonFolder = here.cocoonFolder, retroArchFolder = here.retroArchFolder)
         MarkStore.forgetAll()
         for (folder in listOf("guides", "covers")) {
             File(root, folder).deleteRecursively()

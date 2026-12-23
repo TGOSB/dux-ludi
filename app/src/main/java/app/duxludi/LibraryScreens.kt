@@ -1,5 +1,7 @@
 package app.duxludi
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -89,6 +92,7 @@ fun HomeScreen(app: MainActivity) {
             Tool(Icons.Theme, "Theme") { theming = true }
             Tool(Icons.Tune, "Settings") { app.go(Place.Preferences) }
         }
+        NowPlayingRow(app)
         if (games.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 Text("What are you playing?", fontFamily = FontFamily.Serif, fontSize = 24.sp)
@@ -112,6 +116,52 @@ fun HomeScreen(app: MainActivity) {
         confirmButton = { TextButton({ theming = false }) { Text("Done") } },
     )
     if (adding) NameDialog("Add a game", "Game name", "", { adding = false }) { app.go(Place.OfGame(Library.addGame(it).id)) }
+}
+
+/** Shows the detected game, or how to turn detection on. */
+@Composable
+private fun NowPlayingRow(app: MainActivity) {
+    val s = Library.settings
+    val playing = app.playing
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    var choosing by remember { mutableStateOf(false) }
+    if (playing == null) {
+        if (s.detectionHint && s.cocoonFolder == null && s.retroArchFolder == null) Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Dux Ludi can open guides for the game you're playing.", Modifier.weight(1f), color = quiet, fontSize = 14.sp)
+            TextButton({ app.go(Place.Preferences) }) { Text("Set up") }
+            Tool(Icons.Close, "Hide this") { Library.update(s.copy(detectionHint = false)) }
+        }
+        return
+    }
+    val title = playing.title ?: return Text(
+        "${playing.appLabel} is open, but it doesn't say which game it's running.", Modifier.padding(16.dp, 6.dp), color = quiet, fontSize = 14.sp,
+    )
+    val game = Detect.match(title, Library.games)
+    Row(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Playing now", color = MaterialTheme.colorScheme.primary, fontSize = 13.sp)
+            Text(game?.name ?: Detect.title(title), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 17.sp, lineHeight = 21.sp)
+        }
+        if (game != null) Button({ app.openGame(game) }) { Text("Open guide") } else {
+            if (Library.games.isNotEmpty()) TextButton({ choosing = true }) { Text("Match") }
+            Button({ app.go(Place.OfGame(Library.addGame(Detect.title(title)).id)) }) { Text("Add game") }
+        }
+    }
+    if (choosing) AlertDialog(
+        { choosing = false }, modifier = Modifier.dialogEdge(), title = { Text("Which of your games is this?") },
+        text = {
+            LazyColumn {
+                items(Library.games.sortedByDescending { it.opened }) { g ->
+                    Text(g.name, Modifier.fillMaxWidth().clickable {
+                        choosing = false
+                        Library.update(g.copy(roms = (g.roms + Detect.key(title)).distinct()))
+                        app.openGame(g)
+                    }.padding(vertical = 14.dp))
+                }
+            }
+        },
+        confirmButton = { TextButton({ choosing = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -331,6 +381,8 @@ fun PreferencesScreen(app: MainActivity) {
             Title("Two screens")
             Toggle("Open on the smaller screen", "On a Thor, that is the bottom one", s.smallScreenFirst) { Library.update(s.copy(smallScreenFirst = it)) }
             Toggle("Leave the controller with the game", "While you read, buttons keep going to the other screen. Turn off to page with L1 and R1.", s.handsOff) { Library.update(s.copy(handsOff = it)) }
+            Title("Game detection")
+            DetectionSettings(app)
             Title("Backup")
             Text("Deleting the app deletes your guides, so keep a backup somewhere else.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.padding(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -354,6 +406,52 @@ fun PreferencesScreen(app: MainActivity) {
             }
         }
     }
+}
+
+@Composable
+private fun DetectionSettings(app: MainActivity) {
+    val s = Library.settings
+    val scope = rememberCoroutineScope()
+    var sees by remember { mutableStateOf(Watcher.canSeeFront(app)) }
+    LifecycleResumeEffect(Unit) {
+        sees = Watcher.canSeeFront(app)
+        onPauseOrDispose {}
+    }
+    @Composable
+    fun Folder(name: String, linked: String?, files: List<String>, save: (String?) -> Unit) {
+        val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) scope.launch {
+                if (withContext(Dispatchers.IO) { Watcher.has(app, uri.toString(), files) }) {
+                    Watcher.keepAccess(app, uri)
+                    save(uri.toString())
+                } else app.say("$name's record of games isn't in that folder. Pick the folder called $name.")
+            }
+        }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (linked != null) "$name is linked" else "$name folder", Modifier.weight(1f))
+            if (linked != null) TextButton({ save(null) }) { Text("Unlink") } else OutlinedButton({ pick.launch(Watcher.pickerStart(name)) }) { Text("Link") }
+        }
+    }
+    Text("Link the folder of each app you start games with. Dux Ludi reads its record of the games you started, and only on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Folder("RetroArch", s.retroArchFolder, Watcher.RETROARCH) { Library.update(Library.settings.copy(retroArchFolder = it)) }
+    Folder("Cocoon", s.cocoonFolder, Watcher.COCOON) { Library.update(Library.settings.copy(cocoonFolder = it)) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("See which app is open")
+            Text(
+                if (sees) "Allowed" else "Detects Android games, and notices when you quit. In the list, turn on Dux Ludi.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        OutlinedButton({
+            try {
+                app.startActivity(Intent(android.provider.Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            } catch (e: ActivityNotFoundException) {
+                app.say("This device has no usage access settings")
+            }
+        }) { Text(if (sees) "Change" else "Allow") }
+    }
+    Toggle("Go to the game by itself", "When the library is showing and a new game starts", s.follow) { Library.update(s.copy(follow = it)) }
 }
 
 @Composable
