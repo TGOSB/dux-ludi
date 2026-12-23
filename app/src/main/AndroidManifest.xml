@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- For the "Check for updates" button. Android still asks before every update. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Lets the app see which game or emulator is open. The person turns it on in Android's settings. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
     <queries>

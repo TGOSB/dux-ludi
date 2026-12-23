@@ -14,13 +14,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.ripple.RippleAlpha
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -49,7 +54,12 @@ enum class Look(val label: String, bg: Long, ink: Long, rubric: Long, raised: Lo
     Amber("Amber terminal", 0xFF0C0700, 0xFFFFB547, 0xFFFFDD9E, 0xFF211603, true),
     Night("Red night light", 0xFF000000, 0xFFC2453A, 0xFFFF7A6B, 0xFF000000, true),
     HandheldGreen("Pocket green", 0xFFC4CFA1, 0xFF1F2A13, 0xFF4B5E1C, 0xFFB2BE8C, false),
-    Contrast("High contrast", 0xFF000000, 0xFFFFFFFF, 0xFFFFE14D, 0xFF000000, true);
+    Contrast("High contrast", 0xFF000000, 0xFFFFFFFF, 0xFFFFE14D, 0xFF000000, true),
+    Damson("Damson", 0xFF1E1024, 0xFFE9D9EC, 0xFFD98BE0, 0xFF2F1B38, true),
+    Moss("Moss", 0xFFDDE3D0, 0xFF232B1E, 0xFF3F6B2E, 0xFFCAD3B9, false),
+    Ember("Ember", 0xFF1A0F08, 0xFFF0D9C4, 0xFFFF8A3D, 0xFF2C1B10, true),
+    Rose("Rose", 0xFFF6E1E1, 0xFF3A2226, 0xFFA82A4B, 0xFFEBCDCF, false),
+    Harbour("Harbour", 0xFF0F2A2E, 0xFFD6E8E6, 0xFFF2B88A, 0xFF193B40, true);
 
     val bg = Color(bg)
     val ink = Color(ink)
@@ -66,6 +76,7 @@ enum class Look(val label: String, bg: Long, ink: Long, rubric: Long, raised: Lo
 
 val FONTS = linkedMapOf("Serif" to FontFamily.Serif, "Sans" to FontFamily.SansSerif, "Mono" to FontFamily.Monospace)
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DuxTheme(look: Look, content: @Composable () -> Unit) {
     val base = if (look.dark) darkColorScheme() else lightColorScheme()
@@ -78,8 +89,10 @@ fun DuxTheme(look: Look, content: @Composable () -> Unit) {
             secondaryContainer = look.rubric.copy(alpha = 0.22f), onSecondaryContainer = look.ink, secondary = look.rubric,
         ),
         shapes = Shapes(small = RoundedCornerShape(4.dp), medium = RoundedCornerShape(6.dp), large = RoundedCornerShape(8.dp), extraLarge = RoundedCornerShape(10.dp)),
-        content = content,
-    )
+    ) {
+        // The controller moves a highlight around, and the usual one is too faint to follow on a small screen.
+        CompositionLocalProvider(LocalRippleConfiguration provides RippleConfiguration(look.rubric, RippleAlpha(draggedAlpha = 0.16f, focusedAlpha = 0.38f, hoveredAlpha = 0.08f, pressedAlpha = 0.16f)), content = content)
+    }
 }
 
 /** The background of a panel, row or tile. */
@@ -134,6 +147,7 @@ object Icons {
     val Theme = icon("M12,2a10,10 0,1 0,0,20a10,10 0,1 0,0,-20zM12,20V4a8,8 0,0 1,0,16z")
     val Undo = icon("M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z")
     val Ask = icon("M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4C22,2.9 21.1,2 20,2zM20,16H5.17L4,17.17V4h16V16zM7,9h10v2H7zM7,12h7v2H7zM7,6h10v2H7z")
+    val Link = icon("M3.9,12c0,-1.71 1.39,-3.1 3.1,-3.1h4V7H7c-2.76,0 -5,2.24 -5,5s2.24,5 5,5h4v-1.9H7c-1.71,0 -3.1,-1.39 -3.1,-3.1zM8,13h8v-2H8v2zM17,7h-4v1.9h4c1.71,0 3.1,1.39 3.1,3.1s-1.39,3.1 -3.1,3.1h-4V17h4c2.76,0 5,-2.24 5,-5s-2.24,-5 -5,-5z")
     val Pen = icon("M3,17.25V21h3.75L17.81,9.94l-3.75,-3.75L3,17.25zM20.71,7.04c0.39,-0.39 0.39,-1.02 0,-1.41l-2.34,-2.34c-0.39,-0.39 -1.02,-0.39 -1.41,0l-1.83,1.83 3.75,3.75 1.83,-1.83z")
 }
 

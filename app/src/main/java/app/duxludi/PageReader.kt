@@ -13,6 +13,7 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -170,6 +171,7 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
         fun height(page: Int) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == page }?.size ?: 0
         state.contents = if (open.shapes.size > 1) open.shapes.indices.map { Entry("Page ${it + 1}", 0, it.toFloat()) } else emptyList()
         state.scroll = { list.animateScrollBy(it * list.layoutInfo.viewportSize.height) }
+        state.drift = { list.scrollBy(it * list.layoutInfo.viewportSize.height) }
         state.goTo = {
             list.scrollToItem(it.toInt().coerceIn(0, open.shapes.lastIndex))
             list.scrollToItem(it.toInt().coerceIn(0, open.shapes.lastIndex), ((it % 1f) * height(it.toInt())).toInt())

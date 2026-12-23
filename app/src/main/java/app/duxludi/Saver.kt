@@ -28,7 +28,9 @@ object GuideAddress {
         Regex("""^https?://gamefaqs\.gamespot\.com/[^/]+/[^/]+/faqs/\d+"""),
         Regex("""^https?://(www\.)?strategywiki\.org/wiki/[^/?#]+"""),
         Regex("""^https?://(www\.)?ign\.com/wikis/[^/?#]+"""),
-        Regex("""^https?://(www\.)?neoseeker\.com/[^/]+/(faqs|guides|walkthrough)/[^/?#]+"""),
+        Regex("""^https?://(www\.)?neoseeker\.com/[^/]+/faqs/[^/?#]+"""),
+        // These guides are a page per chapter in the same folder.
+        Regex("""^https?://(www\.)?neoseeker\.com/[^/]+/(guides|walkthrough)(?=[/?#]|$)"""),
         Regex("""^https?://(www\.)?zeldadungeon\.net/[^/?#]*(walkthrough|guide)[^/?#]*"""),
     )
     private val NOT_CONTENT = Regex("""[?&](action|oldid|diff|redlink|print)=|/(Special|Talk|File|User|Category|Template)(%3A|:)|\.(png|jpe?g|gif|webp|pdf|zip)$""", RegexOption.IGNORE_CASE)
@@ -77,18 +79,34 @@ object Saver {
         }
     }
 
+    /** Adds one more page to the end of a saved guide. Runs off the main thread. Returns the number of pictures missed. */
+    fun append(guide: Guide, page: Capture, agent: String): Int {
+        val file = Library.guideFile(guide)
+        if (guide.kind == Kind.TEXT) {
+            if (page.kind != "text") throw IOException("this page isn't plain text like the rest of the guide")
+            file.appendText("\n\n" + page.body)
+            return 0
+        }
+        val old = file.readText()
+        val number = Regex("id=\"dux-page-\\d+\"").findAll(old).count()
+        val (html, images) = combine(listOf(page), number, "p$number-")
+        val missed = fetchImages(images, file.parentFile!!, agent)
+        file.writeText(old.substringBeforeLast("</body></html>") + html.substringAfter("<body>"))
+        return missed
+    }
+
     /** Joins pages into one document whose links between pages still work. Returns it with each picture's file name and address. */
-    fun combine(pages: List<Capture>): Pair<String, List<Pair<String, Pair<String, String>>>> {
+    fun combine(pages: List<Capture>, firstPage: Int = 0, prefix: String = ""): Pair<String, List<Pair<String, Pair<String, String>>>> {
         val images = mutableListOf<Pair<String, Pair<String, String>>>()
         val names = mutableMapOf<String, String>()
-        val numbers = pages.withIndex().associate { (i, p) -> GuideAddress.clean(p.url) to i }
+        val numbers = pages.withIndex().associate { (i, p) -> GuideAddress.clean(p.url) to i + firstPage }
         val html = StringBuilder("<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"></head><body>")
         pages.forEachIndexed { n, page ->
             var body = if (page.kind == "text") "<pre>${Spreadsheet.escape(page.body)}</pre>" else page.body
             body = Regex("dux-img:(\\d+)").replace(body) { m ->
                 val address = page.images[m.groupValues[1].toInt()]
                 names.getOrPut(address) {
-                    "img${names.size}${if (address.substringBefore('?').endsWith(".svg", true)) ".svg" else ".img"}".also { images += it to (address to page.url) }
+                    "${prefix}img${names.size}${if (address.substringBefore('?').endsWith(".svg", true)) ".svg" else ".img"}".also { images += it to (address to page.url) }
                 }
             }
             body = Regex("href=\"([^\"#]*)(#[^\"]*)?\"").replace(body) { m ->
@@ -99,8 +117,8 @@ object Saver {
                     else -> "href=\"#dux-page-$target\""
                 }
             }
-            val heading = if (pages.size > 1 && !Regex("<h[12][ >]").containsMatchIn(body)) "<h1>${Spreadsheet.escape(page.title)}</h1>" else ""
-            html.append("<section id=\"dux-page-$n\">").append(heading).append(body).append("</section>")
+            val heading = if ((pages.size > 1 || firstPage > 0) && !Regex("<h[12][ >]").containsMatchIn(body)) "<h1>${Spreadsheet.escape(page.title)}</h1>" else ""
+            html.append("<section id=\"dux-page-${n + firstPage}\">").append(heading).append(body).append("</section>")
         }
         return html.append("</body></html>").toString() to images
     }

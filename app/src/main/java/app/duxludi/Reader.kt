@@ -3,6 +3,8 @@ package app.duxludi
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,17 +39,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextStyle
@@ -58,8 +66,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 /** An entry in a guide's contents. [position] uses the same units as [Guide.position]. */
 data class Entry(val title: String, val level: Int, val position: Float)
@@ -80,11 +92,17 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
     var askProblem by mutableStateOf<String?>(null)
     var asking by mutableStateOf(false)
     val markup = Markup()
+    /** A picture from the page, shown at full size. */
+    var picture by mutableStateOf<java.io.File?>(null)
+    /** Places left by jumping, the latest last. */
+    val trail = mutableStateListOf<Float>()
     val panelOpen get() = panel != Panel.None
 
     /** Scrolls by a fraction of the screen's height. */
     var scroll: suspend (Float) -> Unit = {}
     var goTo: suspend (Float) -> Unit = {}
+    /** Like [scroll], but at once, for following a stick. */
+    var drift: suspend (Float) -> Unit = {}
     var search: (String) -> Unit = {}
     var showMatch: suspend (Int) -> Unit = {}
     var passages: suspend () -> List<Passage> = { emptyList() }
@@ -97,10 +115,36 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
 
     fun page(direction: Int) { scope.launch { scroll(0.88f * direction) } }
     fun step(direction: Int) { scope.launch { scroll(0.22f * direction) } }
-    fun jump(to: Float) { scope.launch { goTo(to) } }
+    fun jump(to: Float) {
+        remember()
+        scope.launch { goTo(to) }
+    }
+    fun remember() {
+        trail += position
+        if (trail.size > 30) trail.removeAt(0)
+    }
+    fun retrace() { trail.removeLastOrNull()?.let { scope.launch { goTo(it) } } }
+
+    private var tilt = 0f
+    private var drifting: Job? = null
+
+    /** Scrolls for as long as the stick is held. [amount] is -1..1. */
+    fun stick(amount: Float) {
+        tilt = if (abs(amount) < 0.18f) 0f else amount
+        if (tilt == 0f || drifting?.isActive == true) return
+        drifting = scope.launch {
+            var last = withFrameNanos { it }
+            while (tilt != 0f) {
+                val now = withFrameNanos { it }
+                // Squared, so a small tilt scrolls slowly enough to read along.
+                drift(tilt * abs(tilt) * STICK_SPEEDS[Library.settings.stick.coerceIn(0, 2)] * (now - last) / 1_000_000_000f)
+                last = now
+            }
+        }
+    }
 
     fun section(direction: Int) {
-        contents.getOrNull(if (direction < 0 && current < 0) -1 else current + direction)?.let { jump(it.position) }
+        contents.getOrNull(if (direction < 0 && current < 0) -1 else current + direction)?.let { e -> scope.launch { goTo(e.position) } }
     }
 
     fun toggleContents() { panel = if (panel == Panel.Contents) Panel.None else Panel.Contents }
@@ -113,6 +157,9 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
 
     enum class Panel { None, Contents, Search, Bookmarks, Display, Tasks, Ask }
 }
+
+/** Screens per second at full tilt. */
+private val STICK_SPEEDS = listOf(0.7f, 1.6f, 3.2f)
 
 @Composable
 fun ReaderScreen(app: MainActivity, guideId: String) {
@@ -139,8 +186,9 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
         delay(600)
         savePlace(guideId, state)
     }
-    BackHandler(state.panelOpen || state.markup.on) {
-        if (state.markup.labelling != null) state.markup.labelling = null
+    BackHandler(state.panelOpen || state.markup.on || state.picture != null) {
+        if (state.picture != null) state.picture = null
+        else if (state.markup.labelling != null) state.markup.labelling = null
         else if (state.markup.on) state.markup.stop()
         else state.panel = ReaderState.Panel.None
     }
@@ -152,7 +200,9 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
                 Kind.TEXT -> TextReader(guide, state, onTap)
                 Kind.HTML -> HtmlReader(guide, state, app, onTap)
                 Kind.PDF, Kind.COMIC, Kind.IMAGE -> PageReader(guide, state, onTap)
+                Kind.LINK -> {}
             }
+            state.picture?.let { FullPicture(it) { state.picture = null } }
             state.error?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp), color = MaterialTheme.colorScheme.onSurface) }
         }
         state.notice?.let { Text(it, Modifier.fillMaxWidth().raised().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
@@ -197,7 +247,7 @@ private fun ReaderBar(app: MainActivity, guide: Guide, state: ReaderState) {
     }
 }
 
-private fun ReaderState.toggle(p: ReaderState.Panel) { panel = if (panel == p) ReaderState.Panel.None else p }
+fun ReaderState.toggle(p: ReaderState.Panel) { panel = if (panel == p) ReaderState.Panel.None else p }
 
 @Composable
 private fun SearchBar(app: MainActivity, state: ReaderState) {
@@ -261,9 +311,12 @@ private fun Panel(state: ReaderState, guide: Guide, app: MainActivity, modifier:
 
 @Composable
 private fun ContentsPanel(state: ReaderState) {
-    if (state.contents.isEmpty()) return PanelNote("No sections were found in this guide.")
+    if (state.contents.isEmpty() && state.trail.isEmpty()) return PanelNote("No sections were found in this guide.")
     val list = rememberLazyListState((state.current - 2).coerceAtLeast(0))
     LazyColumn(state = list) {
+        if (state.trail.isNotEmpty()) item {
+            TextButton({ state.retrace(); state.panel = ReaderState.Panel.None }, Modifier.padding(horizontal = 4.dp)) { Text("Back to where you were") }
+        }
         itemsIndexed(state.contents) { i, entry ->
             val here = i == state.current
             Text(
@@ -331,10 +384,41 @@ private fun DisplayPanel(state: ReaderState, guide: Guide, app: MainActivity) = 
     if (Screens.other(app) != null) {
         Toggle("Leave the controller with the game", "Turn off to page through the guide with L1 and R1", s.handsOff) { Library.update(s.copy(handsOff = it)) }
     }
+    if (Screens.other(app) == null || !s.handsOff) StickSpeed()
     Row {
         TextButton({ state.panel = ReaderState.Panel.Tasks }) { Text("Checklist") }
         TextButton({ app.go(Place.Achievements(guide.gameId)) }) { Text("Achievements") }
         if (Screens.other(app) != null) TextButton({ app.openOnOtherScreen(guide.id) }) { Text("Show on both screens") }
+        else TextButton({ app.openAnother(guide.id) }) { Text("Open in another window") }
+    }
+}
+
+@Composable
+fun StickSpeed() {
+    Text("Scrolling with the stick", Modifier.padding(top = 6.dp))
+    Choices(listOf("Slow", "Normal", "Fast"), Library.settings.stick) { Library.update(Library.settings.copy(stick = it)) }
+}
+
+/** A picture at its own size. Pinch or double tap to zoom, tap to close. */
+@Composable
+private fun FullPicture(file: java.io.File, onClose: () -> Unit) {
+    val picture by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, file) { value = withContext(Dispatchers.IO) { loadPicture(file, 3000) } }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var move by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    Box(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).clipToBounds()
+            .pointerInput(file) { detectTapGestures(onDoubleTap = { zoom = if (zoom > 1.1f) 1f else 2.5f; move = androidx.compose.ui.geometry.Offset.Zero }) { onClose() } }
+            .pointerInput(file) {
+                detectTransformGestures { _, pan, grow, _ ->
+                    zoom = (zoom * grow).coerceIn(1f, 10f)
+                    val room = androidx.compose.ui.geometry.Offset(size.width * (zoom - 1) / 2, size.height * (zoom - 1) / 2)
+                    move = androidx.compose.ui.geometry.Offset((move.x + pan.x).coerceIn(-room.x, room.x), (move.y + pan.y).coerceIn(-room.y, room.y))
+                }
+            },
+    ) {
+        picture?.let {
+            androidx.compose.foundation.Image(it, null, Modifier.fillMaxSize().graphicsLayer { scaleX = zoom; scaleY = zoom; translationX = move.x; translationY = move.y })
+        }
     }
 }
 

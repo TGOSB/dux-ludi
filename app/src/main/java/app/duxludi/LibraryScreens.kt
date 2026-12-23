@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -61,6 +62,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +86,8 @@ fun Header(title: String, onBack: (() -> Unit)?, tools: @Composable RowScope.() 
 fun HomeScreen(app: MainActivity) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var theming by rememberSaveable { mutableStateOf(false) }
-    val games = Library.games.sortedByDescending { it.opened }
+    val s = Library.settings
+    val games = if (s.byName) Library.games.sortedBy { Detect.key(it.name) } else Library.games.sortedByDescending { it.opened }
     val last = Library.guides.filter { it.opened > 0 }.maxByOrNull { it.opened }
     Column(Modifier.fillMaxSize()) {
         Header("Dux Ludi", null) {
@@ -99,16 +102,17 @@ fun HomeScreen(app: MainActivity) {
                 Text("What are you playing?", fontFamily = FontFamily.Serif, fontSize = 24.sp)
                 Text("Add a game, then find a guide for it online or bring your own files.", Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Button({ adding = true }) { Text("Add a game") }
+                TextButton({ app.go(Place.Monthly) }) { Text("See the Game of the Month") }
             }
         } else {
             LazyVerticalGrid(
-                GridCells.Adaptive(118.dp), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+                if (s.rows) GridCells.Fixed(1) else GridCells.Adaptive(118.dp), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (s.rows) 4.dp else 14.dp),
             ) {
                 last?.let { g ->
                     item(key = "last", span = { GridItemSpan(maxLineSpan) }) { GuideRow(app, g, Library.game(g.gameId)?.name) }
                 }
-                items(games, key = { it.id }) { GameTile(it) { app.go(Place.OfGame(it.id)) } }
+                items(games, key = { it.id }) { if (s.rows) GameRow(it) { app.go(Place.OfGame(it.id)) } else GameTile(it) { app.go(Place.OfGame(it.id)) } }
             }
         }
     }
@@ -117,7 +121,9 @@ fun HomeScreen(app: MainActivity) {
         text = { ThemePicker(Modifier.verticalScroll(rememberScrollState()), sample = 80.dp) },
         confirmButton = { TextButton({ theming = false }) { Text("Done") } },
     )
-    if (adding) NameDialog("Add a game", "Game name", "", { adding = false }) { app.go(Place.OfGame(Library.addGame(it).id)) }
+    if (adding) NameDialog("Add a game", "Game name", "", { adding = false }, more = {
+        TextButton({ adding = false; app.go(Place.Monthly) }) { Text("See the Game of the Month") }
+    }) { app.go(Place.OfGame(Library.addGame(it).id)) }
 }
 
 /** Shows the detected game, or how to turn detection on. */
@@ -178,11 +184,31 @@ private fun GameTile(game: Game, onClick: () -> Unit) = Column(Modifier.clip(Rou
     Text(game.name, Modifier.padding(vertical = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, lineHeight = 19.sp)
 }
 
-private fun loadCover(game: Game): ImageBitmap? {
-    val path = Library.cover(game)?.path ?: return null
-    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(path, it) }
-    val sample = generateSequence(1) { it * 2 }.first { minOf(size.outWidth, size.outHeight) / (it * 2) < 400 }
-    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+/** A game as one line, for long lists. */
+@Composable
+private fun GameRow(game: Game, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(vertical = 4.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    val cover by produceState<ImageBitmap?>(null, game.cover) { value = withContext(Dispatchers.IO) { loadCover(game) } }
+    Box(Modifier.size(44.dp).raised(RoundedCornerShape(4.dp)), Alignment.Center) {
+        val image = cover
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text(game.name.take(1).uppercase(), color = MaterialTheme.colorScheme.primary, fontFamily = FontFamily.Serif, fontSize = 22.sp)
+    }
+    Text(game.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 17.sp)
+    val count = Library.guides.count { it.gameId == game.id }
+    Text(if (count == 1) "1 guide" else "$count guides", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+}
+
+private fun loadCover(game: Game): ImageBitmap? = Library.cover(game)?.let { loadPicture(it, 400) }
+
+/** Reads a picture, shrunk so that its short side stays at or above [side] pixels if it was that large. */
+fun loadPicture(file: java.io.File, side: Int): ImageBitmap? {
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(file.path, it) }
+    // Android refuses to draw pictures over 100 MB, whatever their shape.
+    val sample = generateSequence(1) { it * 2 }.first { minOf(size.outWidth, size.outHeight) / (it * 2) < side && size.outWidth.toLong() / it * (size.outHeight / it) < 24_000_000 }
+    return BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -195,17 +221,21 @@ private fun GuideRow(app: MainActivity, guide: Guide, gameName: String? = null) 
         Column(Modifier.weight(1f).clickable { app.goToGuide(guide.id) }.padding(14.dp, 10.dp)) {
             Text(guide.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, lineHeight = 20.sp)
             val read = when {
+                guide.kind == Kind.LINK -> Uri.parse(guide.source.orEmpty()).host.orEmpty().removePrefix("www.")
                 guide.opened == 0L -> "not started"
                 guide.progress >= 0.995f -> "finished"
                 else -> "${(guide.progress * 100).toInt()}% read"
             }
             Text(listOfNotNull(gameName, guide.kind.label, read).joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            if (guide.opened > 0) LinearProgressIndicator({ guide.progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp), trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), drawStopIndicator = {})
+            if (guide.opened > 0 && guide.kind != Kind.LINK) LinearProgressIndicator({ guide.progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp), trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), drawStopIndicator = {})
         }
         Box {
             Tool(Icons.More, "More for this guide") { menu = true }
             DropdownMenu(menu, { menu = false }, border = edge()) {
-                if (Screens.other(app) != null) DropdownMenuItem({ Text("Open on the other screen") }, { menu = false; app.openOnOtherScreen(guide.id) })
+                if (guide.kind != Kind.LINK) {
+                    if (Screens.other(app) != null) DropdownMenuItem({ Text("Open on the other screen") }, { menu = false; app.openOnOtherScreen(guide.id) })
+                    DropdownMenuItem({ Text("Open in another window") }, { menu = false; app.openAnother(guide.id) })
+                }
                 DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
                 DropdownMenuItem({ Text("Delete") }, { menu = false; deleting = true })
             }
@@ -232,6 +262,7 @@ fun GameScreen(app: MainActivity, gameId: String) {
     var renaming by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var linking by rememberSaveable { mutableStateOf(false) }
 
     val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         if (uris.isNotEmpty()) scope.launch { importing = true; importAll(app, uris, gameId); importing = false }
@@ -248,7 +279,9 @@ fun GameScreen(app: MainActivity, gameId: String) {
             Box {
                 Tool(Icons.More, "More for this game") { menu = true }
                 DropdownMenu(menu, { menu = false }, border = edge()) {
-                    DropdownMenuItem({ Text("Choose cover picture") }, { menu = false; picture.launch(arrayOf("image/*")) })
+                    DropdownMenuItem({ Text("Add a link") }, { menu = false; linking = true })
+                    DropdownMenuItem({ Text("Find a cover") }, { menu = false; app.go(Place.Cover(gameId)) })
+                    DropdownMenuItem({ Text("Use my own cover picture") }, { menu = false; picture.launch(arrayOf("image/*")) })
                     DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
                     DropdownMenuItem({ Text("Delete game") }, { menu = false; deleting = true })
                 }
@@ -270,7 +303,15 @@ fun GameScreen(app: MainActivity, gameId: String) {
             }
             if (guides.isEmpty()) item { PanelNote("No guides yet.") }
             items(guides, key = { it.id }) { GuideRow(app, it) }
+            if (guides.any { it.kind != Kind.LINK }) item {
+                val size by produceState(0L, guides.map { it.id }) { value = withContext(Dispatchers.IO) { guides.sumOf { Library.size(it) } } }
+                if (size > 0) Text("${android.text.format.Formatter.formatShortFileSize(app, size)} on this device", Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            }
         }
+    }
+    if (linking) NameDialog("Add a link", "Web address", "", { linking = false }, web = true) { typed ->
+        val address = if ("://" in typed) typed else "https://$typed"
+        Library.addLink(gameId, Uri.parse(address).let { (it.host.orEmpty().removePrefix("www.") + it.path.orEmpty()).trimEnd('/') }, address)
     }
     if (renaming) NameDialog("Rename game", "Game name", game.name, { renaming = false }) { Library.update(game.copy(name = it)) }
     if (deleting) ConfirmDialog(
@@ -375,6 +416,9 @@ fun PreferencesScreen(app: MainActivity) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Title("Theme")
             ThemePicker()
+            Title("Library")
+            Choices(listOf("Covers", "List"), if (s.rows) 1 else 0) { Library.update(s.copy(rows = it == 1)) }
+            Choices(listOf("Latest first", "By name"), if (s.byName) 1 else 0) { Library.update(s.copy(byName = it == 1)) }
             Title("Game detection")
             DetectionSettings(app)
             Title("Accounts")
@@ -400,12 +444,17 @@ fun PreferencesScreen(app: MainActivity) {
             Title("Two screens")
             Toggle("Open on the smaller screen", "On a Thor, that is the bottom one", s.smallScreenFirst) { Library.update(s.copy(smallScreenFirst = it)) }
             Toggle("Leave the controller with the game", "While you read, buttons keep going to the other screen. Turn off to page with L1 and R1.", s.handsOff) { Library.update(s.copy(handsOff = it)) }
+            StickSpeed()
+            OutlinedButton({ app.openAnother() }) { Text("Open another window") }
+            Text("A, B and the D-pad work everywhere. In a guide, L1 and R1 turn pages, L2 and R2 change section, X opens the contents, Y the bookmarks and Start the reading settings.", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             Title("Backup")
             Text("Deleting the app deletes your guides, so keep a backup somewhere else.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(Modifier.padding(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ backup.launch("dux-ludi-backup.zip") }, enabled = busy == null) { Text(busy ?: "Back up") }
                 OutlinedButton({ restore.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = busy == null) { Text("Restore") }
             }
+            Title("About")
+            UpdateRow(app)
         }
     }
     restoring?.let { uri ->
@@ -420,6 +469,43 @@ fun PreferencesScreen(app: MainActivity) {
                 catch (e: IllegalArgumentException) { e.message ?: "This file is not a Dux Ludi backup" }
                 catch (e: org.json.JSONException) { "This backup is damaged" })
                 busy = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateRow(app: MainActivity) {
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf<String?>(null) }
+    var found by remember { mutableStateOf<Release?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(bottom = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text("Dux Ludi ${BuildConfig.VERSION_NAME}")
+            status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        OutlinedButton({
+            scope.launch {
+                busy = true
+                status = "Checking…"
+                var release: Release? = null
+                status = tryOnline { release = withContext(Dispatchers.IO) { Updates.check() } } ?: if (release == null) "This is the latest version" else null
+                found = release
+                busy = false
+            }
+        }, enabled = !busy) { Text("Check for updates") }
+    }
+    found?.let { release ->
+        ConfirmDialog("Update to ${release.version}?", release.notes.ifEmpty { "Your guides and settings stay." }, "Update", { found = null }) {
+            app.lifecycleScope.launch {
+                busy = true
+                status = tryOnline {
+                    val file = withContext(Dispatchers.IO) { Updates.download(app, release) { status = "Downloading, ${(it * 100).toInt()}%" } }
+                    status = "Waiting for Android"
+                    Updates.install(app, file)?.let { throw IOException(it) }
+                }
+                busy = false
             }
         }
     }
@@ -483,18 +569,25 @@ private fun DetectionSettings(app: MainActivity) {
 private fun Title(text: String) = Text(text, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.primary, fontFamily = FontFamily.Serif, fontSize = 18.sp)
 
 @Composable
-fun NameDialog(title: String, label: String, start: String, onClose: () -> Unit, onDone: (String) -> Unit) {
+fun NameDialog(
+    title: String, label: String, start: String, onClose: () -> Unit, action: String = if (start.isEmpty()) "Add" else "Rename", web: Boolean = false,
+    more: (@Composable () -> Unit)? = null, onDone: (String) -> Unit,
+) {
     var text by rememberSaveable { mutableStateOf(start) }
     fun finish() { if (text.isNotBlank()) { onClose(); onDone(text.trim()) } }
     AlertDialog(
         onClose, modifier = Modifier.dialogEdge(), title = { Text(title) },
         text = {
-            OutlinedTextField(
-                text, { text = it }, label = { Text(label) }, singleLine = true,
-                keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { finish() }),
-            )
+            Column {
+                OutlinedTextField(
+                    text, { text = it }, label = { Text(label) }, singleLine = true,
+                    keyboardOptions = if (web) KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done) else KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { finish() }),
+                )
+                more?.invoke()
+            }
         },
-        confirmButton = { TextButton({ finish() }, enabled = text.isNotBlank()) { Text(if (start.isEmpty()) "Add" else "Rename") } },
+        confirmButton = { TextButton({ finish() }, enabled = text.isNotBlank()) { Text(action) } },
         dismissButton = { TextButton(onClose) { Text("Cancel") } },
     )
 }

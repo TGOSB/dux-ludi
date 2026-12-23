@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,7 +62,7 @@ private val SITES = listOf(
     Site("Neoseeker", "Guides and wikis") { "https://duckduckgo.com/?q=site%3Aneoseeker.com+$it+guide" },
     Site("IGN", "Wiki guides") { "https://www.ign.com/search?q=$it" },
     Site("Zelda Dungeon", "Zelda walkthroughs and maps") { "https://www.zeldadungeon.net/?s=$it" },
-    Site("VGMaps", "Maps for classic games") { "https://www.vgmaps.com/" },
+    Site("VGMaps", "Maps for classic games") { "https://duckduckgo.com/?q=site%3Avgmaps.com+$it" },
     Site("Web search", "Anything else") { "https://duckduckgo.com/?q=$it+walkthrough" },
 )
 
@@ -74,7 +75,7 @@ private val AD_HOSTS = listOf(
 /** Browses guide sites and saves what is on the page into the game's library. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebScreen(app: MainActivity, gameId: String) {
+fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
     val game = Library.game(gameId) ?: return
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
@@ -83,6 +84,9 @@ fun WebScreen(app: MainActivity, gameId: String) {
     var parts by remember { mutableStateOf<List<String>>(emptyList()) }
     var saving by remember { mutableStateOf<String?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    /** The guide saved last on this visit. More pages can be added to it. */
+    var latest by remember { mutableStateOf<String?>(null) }
+    val memory = remember { app.getSharedPreferences("web", android.content.Context.MODE_PRIVATE) }
     val finished = remember { arrayOfNulls<CompletableDeferred<Unit>>(1) }
 
     val web = remember {
@@ -114,7 +118,10 @@ fun WebScreen(app: MainActivity, gameId: String) {
                     return true
                 }
 
-                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) { address = url }
+                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                    address = url
+                    if (url.startsWith("http")) memory.edit().putString(gameId, url).apply()
+                }
 
                 override fun onPageFinished(view: WebView, url: String) {
                     finished[0]?.complete(Unit)
@@ -136,6 +143,8 @@ fun WebScreen(app: MainActivity, gameId: String) {
     DisposableEffect(Unit) { onDispose { web.destroy() } }
 
     fun open(url: String) { started = true; address = url; web.loadUrl(url) }
+
+    LaunchedEffect(link) { if (link != null) open(link) }
 
     suspend fun capture(): Capture {
         val result = CompletableDeferred<String>()
@@ -172,6 +181,7 @@ fun WebScreen(app: MainActivity, gameId: String) {
                 saving = "Downloading pictures"
                 val (guide, missed) = withContext(Dispatchers.IO) { Saver.save(pages, gameId, agent) }
                 Library.add(guide)
+                latest = guide.id
                 app.say(listOfNotNull(
                     if (stopped == null) "Saved \"${guide.title}\"" else "$stopped Saved the first ${pages.size} pages.",
                     if (missed > 0) "$missed pictures could not be downloaded." else null,
@@ -187,11 +197,29 @@ fun WebScreen(app: MainActivity, gameId: String) {
         }
     }
 
+    fun addPage(to: Guide) {
+        job = scope.launch {
+            saving = "Adding this page"
+            try {
+                val page = capture()
+                val missed = withContext(Dispatchers.IO) { Saver.append(to, page, web.settings.userAgentString) }
+                app.say("Added to \"${to.title}\"." + if (missed > 0) " $missed pictures could not be downloaded." else "")
+            } catch (e: IOException) {
+                app.say("The page could not be added: ${e.message}")
+            } catch (e: org.json.JSONException) {
+                app.say("This page could not be read")
+            } finally {
+                saving = null
+                job = null
+            }
+        }
+    }
+
     BackHandler {
         when {
             job != null -> job?.cancel()
             started && web.canGoBack() -> web.goBack()
-            started -> { started = false; parts = emptyList() }
+            started && link == null -> { started = false; parts = emptyList() }
             else -> app.back()
         }
     }
@@ -223,6 +251,14 @@ fun WebScreen(app: MainActivity, gameId: String) {
                 if (saving != null) Box(Modifier.fillMaxSize().clickable(enabled = true, indication = null, interactionSource = null) {})
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
+                    memory.getString(gameId, null)?.let { last ->
+                        item {
+                            Column(Modifier.fillMaxWidth().clickable { open(last) }.padding(20.dp, 11.dp)) {
+                                Text("Where you left off", fontSize = 17.sp, color = MaterialTheme.colorScheme.primary)
+                                Text(last.substringAfter("://").removePrefix("www."), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
                     items(SITES) { site ->
                         Column(Modifier.fillMaxWidth().clickable { open(site.search(Uri.encode(game.name))) }.padding(20.dp, 11.dp)) {
                             Text(site.name, fontSize = 17.sp)
@@ -239,6 +275,11 @@ fun WebScreen(app: MainActivity, gameId: String) {
             if (saving != null) {
                 TextButton({ job?.cancel() }) { Text("Stop") }
             } else {
+                Tool(Icons.Link, "Save as a link") {
+                    Library.addLink(gameId, web.title?.ifBlank { null } ?: address, web.url ?: address)
+                    app.say("Link saved to ${game.name}")
+                }
+                latest?.let(Library::guide)?.let { g -> if (web.url != g.source) TextButton({ addPage(g) }) { Text("Add to last") } }
                 if (parts.size > 1) TextButton({ save(parts.take(200)) }) { Text("All ${parts.size.coerceAtMost(200)} pages") }
                 Button({ save(listOf(GuideAddress.clean(web.url ?: address))) }) { Text("This page") }
             }

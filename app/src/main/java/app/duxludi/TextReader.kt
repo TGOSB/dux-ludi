@@ -1,6 +1,7 @@
 package app.duxludi
 
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -81,6 +82,7 @@ private fun Lines(guide: Guide, text: TextGuide, state: ReaderState, interpreter
 
     LaunchedEffect(blocks) {
         state.scroll = { list.animateScrollBy(it * list.layoutInfo.viewportSize.height) }
+        state.drift = { list.scrollBy(it * list.layoutInfo.viewportSize.height) }
         state.goTo = { list.scrollToItem(indexOf(it)) }
         state.search = { query = it }
         snapshotFlow { list.firstVisibleItemIndex to list.canScrollForward }.collect { (first, more) ->

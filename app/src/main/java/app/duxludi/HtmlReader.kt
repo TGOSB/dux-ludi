@@ -24,6 +24,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
+import kotlin.math.roundToInt
 
 private const val HOST = "guide.invalid"
 
@@ -70,7 +71,12 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
             }
             val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
-                    if (hitTestResult.type != WebView.HitTestResult.SRC_ANCHOR_TYPE) onTap()
+                    when (hitTestResult.type) {
+                        WebView.HitTestResult.SRC_ANCHOR_TYPE, WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> state.remember()
+                        WebView.HitTestResult.IMAGE_TYPE -> hitTestResult.extra?.substringAfter("https://$HOST/", "")?.takeIf { it.isNotEmpty() }
+                            ?.let { state.picture = File(folder, it.substringBefore('?')) } ?: onTap()
+                        else -> onTap()
+                    }
                     return false
                 }
             })
@@ -106,6 +112,7 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
         }
         state.passages = { Ask.split(readParts(web)) }
         state.scroll = { part -> web.evaluateJavascript("scrollBy({top: innerHeight * $part, behavior: 'smooth'})", null) }
+        state.drift = { part -> web.scrollBy(0, (part * web.height).roundToInt().let { if (it == 0) (if (part > 0) 1 else -1) else it }.coerceIn(-web.scrollY, (range() - web.scrollY).toInt().coerceAtLeast(0))) }
         state.goTo = { to -> web.evaluateJavascript("scrollTo(0, $to * (document.documentElement.scrollHeight - innerHeight) + 1)", null) }
         state.search = { q ->
             state.matches = 0

@@ -17,12 +17,14 @@ data class Achievement(
     val id: Int, val title: String, val description: String, val points: Int, val badge: String, val earned: Boolean,
     /** "progression", "win_condition", "missable" or empty. */
     val type: String,
+    /** How many of the game's players have it. */
+    val winners: Int = 0,
 )
 
 /** A game on RetroAchievements that the person has played there. */
 data class RetroGame(val id: Int, val title: String, val console: String, val earned: Int, val total: Int)
 
-data class Progress(val title: String, val console: String, val achievements: List<Achievement>) {
+data class Progress(val title: String, val console: String, val achievements: List<Achievement>, /** Web address of the box art, or empty. */ val boxArt: String = "") {
     val earned get() = achievements.count { it.earned }
 }
 
@@ -99,10 +101,10 @@ object Retro {
         val list = all.keys().asSequence().map { all.getJSONObject(it) }.sortedWith(compareBy({ it.optInt("DisplayOrder") }, { it.optInt("ID") })).map {
             Achievement(
                 it.getInt("ID"), it.getString("Title"), it.optString("Description"), it.optInt("Points"), it.optString("BadgeName"),
-                !it.isNull("DateEarned") || !it.isNull("DateEarnedHardcore"), if (it.isNull("type")) "" else it.getString("type"),
+                !it.isNull("DateEarned") || !it.isNull("DateEarnedHardcore"), if (it.isNull("type")) "" else it.getString("type"), it.optInt("NumAwarded"),
             )
         }.toList()
-        return Progress(o.getString("Title"), o.optString("ConsoleName"), list)
+        return Progress(o.getString("Title"), o.optString("ConsoleName"), list, o.optString("ImageBoxArt").let { if (it.startsWith("/")) "https://media.retroachievements.org$it" else "" })
     }
 
     fun parseRecent(text: String): List<RetroGame> = JSONArray(text).let { a ->

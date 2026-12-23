@@ -18,7 +18,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-enum class Kind(val label: String) { TEXT("TXT"), HTML("Web page"), PDF("PDF"), COMIC("CBZ"), IMAGE("Image") }
+enum class Kind(val label: String) { TEXT("TXT"), HTML("Web page"), PDF("PDF"), COMIC("CBZ"), IMAGE("Image"), /** A web address, opened in the app's browser. */ LINK("Link") }
 
 data class Game(val id: String, val name: String, val cover: String? = null, val opened: Long = 0, /** Keys of other titles this game goes by. */ val roms: List<String> = emptyList(),
     /** This game's number on RetroAchievements. */ val retroId: Int? = null, /** Don't guess the number; the last guess was wrong. */ val retroAsk: Boolean = false)
@@ -66,6 +66,12 @@ data class Settings(
     val detectionHint: Boolean = true,
     /** The language last picked for translating guides. */
     val translateTo: String? = null,
+    /** Show games as rows instead of covers. */
+    val rows: Boolean = false,
+    /** Sort games by name instead of the latest first. */
+    val byName: Boolean = false,
+    /** How fast the stick scrolls a guide: 0 slow, 1 normal, 2 fast. */
+    val stick: Int = 1,
 )
 
 /** All saved data. Every window of the app runs in one process and shares this, so both screens stay in step. */
@@ -120,6 +126,8 @@ object Library {
         if (items.isNotEmpty()) checklists += gameId to items
         changed()
     }
+
+    fun addLink(gameId: String, title: String, address: String) = add(Guide(newId(), gameId, title, Kind.LINK, "", address))
 
     fun setCover(game: Game, input: InputStream) {
         val name = newId()
@@ -206,6 +214,7 @@ object Library {
                 .put("keepScreenOn", it.keepScreenOn).put("handsOff", it.handsOff).put("smallScreenFirst", it.smallScreenFirst)
                 .putOpt("cocoonFolder", it.cocoonFolder).putOpt("retroArchFolder", it.retroArchFolder).put("follow", it.follow)
                 .put("detectionHint", it.detectionHint).putOpt("translateTo", it.translateTo)
+                .put("rows", it.rows).put("byName", it.byName).put("stick", it.stick)
         })
     }
 
@@ -236,6 +245,7 @@ object Library {
                 it.optBoolean("justify", d.justify), it.optBoolean("keepScreenOn", d.keepScreenOn),
                 it.optBoolean("handsOff", d.handsOff), it.optBoolean("smallScreenFirst", d.smallScreenFirst),
                 it.text("cocoonFolder"), it.text("retroArchFolder"), it.optBoolean("follow", d.follow), it.optBoolean("detectionHint", d.detectionHint), it.text("translateTo"),
+                it.optBoolean("rows", d.rows), it.optBoolean("byName", d.byName), it.optInt("stick", d.stick),
             )
         } ?: d
         games.clear(); games += newGames

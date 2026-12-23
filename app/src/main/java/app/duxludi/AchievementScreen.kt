@@ -147,6 +147,7 @@ private fun PickRetroGame(game: Game) {
 private fun AchievementList(app: MainActivity, id: Int) {
     var problem by remember { mutableStateOf<String?>(null) }
     var shown by rememberSaveable { mutableStateOf(0) }
+    var order by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(id) {
         app.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
@@ -168,18 +169,26 @@ private fun AchievementList(app: MainActivity, id: Int) {
                 trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), drawStopIndicator = {},
             )
             problem?.let { Text("$it. Showing the last saved progress.", color = quiet, fontSize = 13.sp) }
-            Choices(listOf("To do", "Missable", "Earned", "All"), shown) { shown = it }
+            Choices(listOf("To do", "Missable", "Story", "Beats the game", "Earned", "All"), shown) { shown = it }
+            Choices(listOf("Game order", "Most earned first", "Most points first"), order) { order = it }
         }
         val visible = list.filter {
-            when (shown) { 0 -> !it.earned; 1 -> !it.earned && it.type == "missable"; 2 -> it.earned; else -> true }
-        }
+            when (shown) {
+                0 -> !it.earned
+                1 -> !it.earned && it.type == "missable"
+                2 -> it.type == "progression" || it.type == "win_condition"
+                3 -> it.type == "win_condition"
+                4 -> it.earned
+                else -> true
+            }
+        }.let { all -> when (order) { 1 -> all.sortedByDescending { it.winners }; 2 -> all.sortedByDescending { it.points }; else -> all } }
         if (visible.isEmpty()) item {
-            PanelNote(when { list.isEmpty() -> "This game has no achievements yet."; shown == 0 -> "All done."; shown == 1 -> "Nothing you can still miss."; else -> "None yet." })
+            PanelNote(when { list.isEmpty() -> "This game has no achievements yet."; shown == 0 -> "All done."; shown == 1 -> "Nothing you can still miss."; shown == 2 || shown == 3 -> "RetroAchievements hasn't marked any for this game."; else -> "None yet." })
         }
         items(visible, key = { it.id }) { a ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 WebPicture("https://media.retroachievements.org/Badge/${a.badge}${if (a.earned) "" else "_lock"}.png", Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)))
-                Column(Modifier.weight(1f).alpha(if (a.earned && shown == 3) 0.65f else 1f)) {
+                Column(Modifier.weight(1f).alpha(if (a.earned && shown != 4) 0.65f else 1f)) {
                     Text(a.title)
                     Text(a.description, color = quiet, fontSize = 14.sp, lineHeight = 18.sp)
                     val tag = when (a.type) { "missable" -> "Can be missed"; "progression" -> "Story"; "win_condition" -> "Beats the game"; else -> null }

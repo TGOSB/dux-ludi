@@ -25,10 +25,10 @@ object Screens {
         all(c).takeIf { it.size > 1 }?.minByOrNull { it.mode.physicalWidth * it.mode.physicalHeight }?.displayId
 
     /** Opens a window of the app on [displayId], showing the given guide or game. Returns false if the device refuses. */
-    fun open(a: Activity, displayId: Int, guideId: String? = null, gameId: String? = null): Boolean {
+    fun open(a: Activity, displayId: Int, guideId: String? = null, gameId: String? = null, beside: Boolean = false): Boolean {
         val intent = Intent(a, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            .putExtra(PLACED, true).putExtra(GUIDE, guideId).putExtra(GAME, gameId)
+            .addFlags(if (beside) Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT else 0).putExtra(PLACED, true).putExtra(GUIDE, guideId).putExtra(GAME, gameId)
         return try {
             a.startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(displayId).toBundle())
             true

@@ -7,19 +7,27 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Finds sections, searches, bookmarks, and remembers your place
 - Draws, circles and labels things on maps, PDFs and comics
 - Detects the game you are playing from RetroArch (also when Avalon or another launcher starts it), Cocoon or Android, and opens its guide
-- Ten themes, including one that is pure black for OLED screens
+- Fifteen themes, including one that is pure black for OLED screens
+- Works with the controller: buttons for pages, sections, contents and bookmarks, and the stick to scroll
+- Finds box art for your games, and shows the library as covers or as a list
+- Keeps links to wikis and other pages next to your guides
+- Shows Reddit's r/SBCGaming Game of the Month, and adds the game to your library
 - Shows your RetroAchievements progress beside your guides
 - Finds and downloads scanned manuals from the Internet Archive
 - Translates text and web guides on the device
 - Answers questions from the open guide, with your own Claude key or a model on your own computer
 - Saves guides from the web for reading offline, including guides spread over several pages
+- Opens two guides side by side in their own windows
 - Opens on the smaller screen, and leaves the controller with the game while you read
 - No ads, and no account needed
 
 ## Privacy
 
-Dux Ludi has no server and no statistics of its own. It goes online when you browse for guides or manuals, and for the parts you turn on:
+Dux Ludi has no server and no statistics of its own. It goes online when you browse for guides, manuals or
+the Game of the Month, and for the parts you use or turn on:
 
+- **Covers** come from RetroArch's collection. GitHub gets the system you choose and jsDelivr the covers you are shown.
+- **Check for updates** asks GitHub for the newest release, only when you press it.
 - **RetroAchievements** gets your user name and key.
 - **Answers** send your question and the closest parts of the guide to the service you chose.
 - **Translation** runs on the device with Google's ML Kit. It downloads languages from Google and

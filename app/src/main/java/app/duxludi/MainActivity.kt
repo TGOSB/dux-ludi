@@ -3,7 +3,9 @@ package app.duxludi
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
 import android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
 import android.widget.Toast
@@ -30,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 
 sealed interface Place {
     data object Home : Place
@@ -39,7 +42,9 @@ sealed interface Place {
     data class Achievements(val gameId: String) : Place
     data class Manuals(val gameId: String) : Place
     data object AnswerSetup : Place
-    data class Web(val gameId: String) : Place
+    data class Web(val gameId: String, /** Where to start, for a saved link. */ val url: String? = null) : Place
+    data class Cover(val gameId: String) : Place
+    data object Monthly : Place
     data class Reading(val guideId: String) : Place
 }
 
@@ -121,7 +126,9 @@ class MainActivity : ComponentActivity() {
                         is Place.Achievements -> AchievementsScreen(this@MainActivity, place.gameId)
                         is Place.Manuals -> ManualScreen(this@MainActivity, place.gameId)
                         Place.AnswerSetup -> AnswerSetupScreen(this@MainActivity)
-                        is Place.Web -> WebScreen(this@MainActivity, place.gameId)
+                        is Place.Web -> WebScreen(this@MainActivity, place.gameId, place.url)
+                        is Place.Cover -> CoverScreen(this@MainActivity, place.gameId)
+                        Place.Monthly -> MonthlyScreen(this@MainActivity)
                         is Place.Reading -> ReaderScreen(this@MainActivity, place.guideId)
                     }
                     if (incoming.isNotEmpty()) ChooseGame(this@MainActivity)
@@ -177,8 +184,9 @@ class MainActivity : ComponentActivity() {
 
     fun goToGuide(id: String) {
         val guide = Library.guide(id) ?: return
+        if (guide.kind == Kind.LINK) Library.update(guide.copy(opened = System.currentTimeMillis()))
         places.clear()
-        places += listOf(Place.Home, Place.OfGame(guide.gameId), Place.Reading(id))
+        places += listOf(Place.Home, Place.OfGame(guide.gameId), if (guide.kind == Kind.LINK) Place.Web(guide.gameId, guide.source) else Place.Reading(id))
     }
 
     /** Moves this window, with whatever it is showing, to the other screen. */
@@ -187,7 +195,7 @@ class MainActivity : ComponentActivity() {
         val place = places.last()
         val moved = Screens.open(
             this, target, (place as? Place.Reading)?.guideId,
-            (place as? Place.OfGame)?.id ?: (place as? Place.Tasks)?.gameId ?: (place as? Place.Web)?.gameId ?: (place as? Place.Achievements)?.gameId ?: (place as? Place.Manuals)?.gameId,
+            (place as? Place.OfGame)?.id ?: (place as? Place.Tasks)?.gameId ?: (place as? Place.Web)?.gameId ?: (place as? Place.Achievements)?.gameId ?: (place as? Place.Manuals)?.gameId ?: (place as? Place.Cover)?.gameId,
         )
         if (moved) finishAndRemoveTask() else say("This device won't open the app on the other screen")
     }
@@ -197,7 +205,24 @@ class MainActivity : ComponentActivity() {
         if (!Screens.open(this, target, guideId)) say("This device won't open the app on the other screen")
     }
 
+    /** A second window beside this one, for two guides at once. */
+    fun openAnother(guideId: String? = null) {
+        if (!Screens.open(this, Screens.current(this), guideId, beside = true)) say("This device won't open another window")
+    }
+
     fun say(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+
+    /** The sticks scroll the guide. Android turns stick movements nobody uses into arrow keys, so the lists work too. */
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        val r = reader
+        if (r != null && !typing && !r.panelOpen && places.last() is Place.Reading && event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.action == MotionEvent.ACTION_MOVE) {
+            val right = event.getAxisValue(MotionEvent.AXIS_RZ)
+            r.stick(if (abs(right) > 0.18f) right else event.getAxisValue(MotionEvent.AXIS_Y))
+            // Let the arrow buttons through, which some controllers report as an axis.
+            if (event.getAxisValue(MotionEvent.AXIS_HAT_X) == 0f && event.getAxisValue(MotionEvent.AXIS_HAT_Y) == 0f) return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val r = reader
@@ -210,6 +235,8 @@ class MainActivity : ComponentActivity() {
                 KeyEvent.KEYCODE_DPAD_DOWN -> if (r.panelOpen) null else ({ r.step(1) })
                 KeyEvent.KEYCODE_DPAD_UP -> if (r.panelOpen) null else ({ r.step(-1) })
                 KeyEvent.KEYCODE_BUTTON_X -> ({ r.toggleContents() })
+                KeyEvent.KEYCODE_BUTTON_Y -> ({ r.toggle(ReaderState.Panel.Bookmarks) })
+                KeyEvent.KEYCODE_BUTTON_START -> ({ r.toggle(ReaderState.Panel.Display) })
                 else -> null
             }
             if (command != null) {
@@ -217,6 +244,17 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         }
-        return super.dispatchKeyEvent(event)
+        return when (event.keyCode) {
+            KeyEvent.KEYCODE_BUTTON_A -> super.dispatchKeyEvent(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_DPAD_CENTER, event.repeatCount))
+            KeyEvent.KEYCODE_BUTTON_B -> {
+                if (event.action == KeyEvent.ACTION_UP) onBackPressedDispatcher.onBackPressed()
+                true
+            }
+            KeyEvent.KEYCODE_BUTTON_START -> {
+                if (event.action == KeyEvent.ACTION_UP) go(Place.Preferences)
+                true
+            }
+            else -> super.dispatchKeyEvent(event)
+        }
     }
 }
