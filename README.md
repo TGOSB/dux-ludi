@@ -21,3 +21,9 @@ PKCS12 file holding a key named `duxludi`, and `DUXLUDI_KEYSTORE_PASSWORD` to it
 `screentest` is a small separate app that shows which screen receives the controller's buttons.
 
 Guides belong to the people who wrote them. Save them for your own use and don't share the copies.
+
+## License
+
+Dux Ludi is under the [MIT license](LICENSE). The toolbar icons in `app/src/main/java/app/duxludi/Look.kt` use paths from
+Google's [Material Icons](https://github.com/google/material-design-icons), which are under the
+[Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
