@@ -25,7 +25,8 @@ Dux Ludi has no server and no statistics of its own. It goes online when you bro
 - **Translation** runs on the device with Google's ML Kit. It downloads languages from Google and
   [reports usage statistics](https://developers.google.com/ml-kit/android-data-disclosure) to Google, but not until you turn it on.
 
-What the app reads to detect games, and the keys you type in, stay on the device.
+What the app reads to detect games stays on the device. The keys you type in are stored only on the device and sent only to
+the service they belong to.
 
 ## Build
 
@@ -45,3 +46,6 @@ Guides belong to the people who wrote them. Save them for your own use and don't
 Dux Ludi is under the [MIT license](LICENSE). The toolbar icons in `app/src/main/java/app/duxludi/Look.kt` use paths from
 Google's [Material Icons](https://github.com/google/material-design-icons), which are under the
 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+Translation uses Google's ML Kit, which the MIT license doesn't cover. It comes under
+[Google's own terms](https://developers.google.com/ml-kit/terms).
