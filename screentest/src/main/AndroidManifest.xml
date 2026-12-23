@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:label="Dux Ludi Screen Test" android:theme="@android:style/Theme.Material.NoActionBar"
+        android:icon="@android:drawable/ic_menu_view">
+        <activity android:name=".GuideActivity" android:exported="true" android:launchMode="singleInstance"
+            android:taskAffinity=".guide" android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".FakeGameActivity" android:exported="false" android:launchMode="singleInstance"
+            android:taskAffinity=".game" android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation" />
+    </application>
+</manifest>

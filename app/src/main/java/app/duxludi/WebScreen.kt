@@ -1,0 +1,266 @@
+package app.duxludi
+
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.IOException
+
+private class Site(val name: String, val about: String, val search: (String) -> String)
+
+private val SITES = listOf(
+    Site("GameFAQs", "Walkthroughs, FAQs and maps") { "https://gamefaqs.gamespot.com/search?game=$it" },
+    Site("StrategyWiki", "Community walkthroughs") { "https://strategywiki.org/w/index.php?search=$it" },
+    Site("Neoseeker", "Guides and wikis") { "https://duckduckgo.com/?q=site%3Aneoseeker.com+$it+guide" },
+    Site("IGN", "Wiki guides") { "https://www.ign.com/search?q=$it" },
+    Site("Zelda Dungeon", "Zelda walkthroughs and maps") { "https://www.zeldadungeon.net/?s=$it" },
+    Site("VGMaps", "Maps for classic games") { "https://www.vgmaps.com/" },
+    Site("Web search", "Anything else") { "https://duckduckgo.com/?q=$it+walkthrough" },
+)
+
+private val AD_HOSTS = listOf(
+    "doubleclick.net", "googlesyndication.com", "googletagservices.com", "google-analytics.com", "amazon-adsystem.com", "adnxs.com",
+    "taboola.com", "outbrain.com", "criteo.com", "criteo.net", "pubmatic.com", "rubiconproject.com", "openx.net", "scorecardresearch.com",
+    "moatads.com", "casalemedia.com", "adsrvr.org", "smartadserver.com", "teads.tv", "sharethrough.com", "33across.com", "indexww.com",
+)
+
+/** Browses guide sites and saves what is on the page into the game's library. */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun WebScreen(app: MainActivity, gameId: String) {
+    val game = Library.game(gameId) ?: return
+    val scope = rememberCoroutineScope()
+    var address by remember { mutableStateOf("") }
+    var started by remember { mutableStateOf(false) }
+    var loading by remember { mutableIntStateOf(100) }
+    var parts by remember { mutableStateOf<List<String>>(emptyList()) }
+    var saving by remember { mutableStateOf<String?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+    val finished = remember { arrayOfNulls<CompletableDeferred<Unit>>(1) }
+
+    val web = remember {
+        WebView(app).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.allowFileAccess = false
+            settings.allowContentAccess = false
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    val host = request.url.host ?: return null
+                    val ad = AD_HOSTS.any { host == it || host.endsWith(".$it") }
+                    return if (ad) WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0))) else null
+                }
+
+                // Stay on web pages. Links that open other apps are ignored.
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                    request.url.scheme != "https" && request.url.scheme != "http"
+
+                // Without this, a crash or an out-of-memory kill in the web view takes the whole app down.
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                    job?.cancel()
+                    app.say("The web page stopped responding")
+                    app.back()
+                    return true
+                }
+
+                override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) { address = url }
+
+                override fun onPageFinished(view: WebView, url: String) {
+                    finished[0]?.complete(Unit)
+                    view.evaluateJavascript("JSON.stringify([...document.querySelectorAll('a[href]')].map(a => a.href).slice(0, 4000))") { r ->
+                        val links = JSONArray(JSONArray("[$r]").optString(0, "[]"))
+                        parts = GuideAddress.parts(url, List(links.length()) { links.getString(it) })
+                    }
+                }
+            }
+            webChromeClient = object : android.webkit.WebChromeClient() {
+                override fun onProgressChanged(view: WebView, progress: Int) { loading = progress }
+            }
+            setDownloadListener { url, agent, disposition, type, _ ->
+                val name = android.webkit.URLUtil.guessFileName(url, disposition, type)
+                scope.launch { saveFile(app, url, name, agent, gameId) { saving = it } }
+            }
+        }
+    }
+    DisposableEffect(Unit) { onDispose { web.destroy() } }
+
+    fun open(url: String) { started = true; address = url; web.loadUrl(url) }
+
+    suspend fun capture(): Capture {
+        val result = CompletableDeferred<String>()
+        web.evaluateJavascript(Saver.CAPTURE) { result.complete(it) }
+        return Capture.parse(JSONArray("[${result.await()}]").getString(0))
+    }
+
+    fun save(all: List<String>) {
+        job = scope.launch {
+            val agent = web.settings.userAgentString
+            val pages = mutableListOf<Capture>()
+            var stopped: String? = null
+            try {
+                for ((n, url) in all.withIndex()) {
+                    if (all.size > 1) {
+                        saving = "Reading page ${n + 1} of ${all.size}"
+                        if (GuideAddress.clean(web.url ?: "") != url) {
+                            if (n > 0) delay(1200) // Go easy on the site.
+                            finished[0] = CompletableDeferred()
+                            web.loadUrl(url)
+                            if (withTimeoutOrNull(45_000) { finished[0]?.await() } == null) { stopped = "Page ${n + 1} took too long to load."; break }
+                            delay(400)
+                        }
+                    } else saving = "Saving"
+                    val page = capture()
+                    if (page.kind == "file") {
+                        saveFile(app, page.url, Uri.parse(page.url).lastPathSegment ?: "file", agent, gameId) { saving = it }
+                        return@launch
+                    }
+                    if (page.body.length < 40) { stopped = "Page ${n + 1} was empty or blocked by the site."; break }
+                    pages += page
+                }
+                if (pages.isEmpty()) { app.say(stopped ?: "There was nothing to save on this page"); return@launch }
+                saving = "Downloading pictures"
+                val (guide, missed) = withContext(Dispatchers.IO) { Saver.save(pages, gameId, agent) }
+                Library.add(guide)
+                app.say(listOfNotNull(
+                    if (stopped == null) "Saved \"${guide.title}\"" else "$stopped Saved the first ${pages.size} pages.",
+                    if (missed > 0) "$missed pictures could not be downloaded." else null,
+                ).joinToString(" "))
+            } catch (e: IOException) {
+                app.say("The guide could not be saved: ${e.message}")
+            } catch (e: org.json.JSONException) {
+                app.say("This page could not be read")
+            } finally {
+                saving = null
+                job = null
+            }
+        }
+    }
+
+    BackHandler {
+        when {
+            job != null -> job?.cancel()
+            started && web.canGoBack() -> web.goBack()
+            started -> { started = false; parts = emptyList() }
+            else -> app.back()
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Tool(Icons.Back, "Back") { app.onBackPressedDispatcher.onBackPressed() }
+            var typed by remember(address) { mutableStateOf(address) }
+            OutlinedTextField(
+                typed, { typed = it }, Modifier.weight(1f).padding(vertical = 2.dp), singleLine = true, placeholder = { Text("Address or search") },
+                textStyle = MaterialTheme.typography.bodyMedium,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+                keyboardActions = KeyboardActions(onGo = {
+                    val t = typed.trim()
+                    if (t.isNotEmpty()) open(when {
+                        t.startsWith("http://") || t.startsWith("https://") -> t
+                        '.' in t && ' ' !in t -> "https://$t"
+                        else -> "https://duckduckgo.com/?q=${Uri.encode(t)}"
+                    })
+                }),
+            )
+            Tool(Icons.Close, "Leave the web") { job?.cancel(); app.back() }
+        }
+        if (loading < 100 && started) Box(Modifier.fillMaxWidth(loading / 100f).background(MaterialTheme.colorScheme.primary).padding(top = 2.dp))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            if (started) {
+                AndroidView({ web }, Modifier.fillMaxSize())
+                // Block taps while pages load by themselves.
+                if (saving != null) Box(Modifier.fillMaxSize().clickable(enabled = true, indication = null, interactionSource = null) {})
+            } else {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    items(SITES) { site ->
+                        Column(Modifier.fillMaxWidth().clickable { open(site.search(Uri.encode(game.name))) }.padding(20.dp, 11.dp)) {
+                            Text(site.name, fontSize = 17.sp)
+                            Text(site.about, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+        if (started) Row(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp, 2.dp), verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(saving ?: "Save to ${game.name}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (saving != null) {
+                TextButton({ job?.cancel() }) { Text("Stop") }
+            } else {
+                if (parts.size > 1) TextButton({ save(parts.take(200)) }) { Text("All ${parts.size.coerceAtMost(200)} pages") }
+                Button({ save(listOf(GuideAddress.clean(web.url ?: address))) }) { Text("This page") }
+            }
+        }
+    }
+}
+
+private suspend fun saveFile(app: MainActivity, url: String, name: String, agent: String, gameId: String, status: (String?) -> Unit) {
+    status("Downloading $name")
+    val id = Library.newId()
+    try {
+        val guide = withContext(Dispatchers.IO) {
+            val raw = File(Library.guideDir(id), "import")
+            val type = Saver.download(url, raw, agent, null)
+            Importer.fromFile(raw, Uri.decode(name), type, id, gameId, url)
+        }
+        Library.add(guide)
+        app.say("Saved \"${guide.title}\"")
+    } catch (e: IOException) {
+        withContext(Dispatchers.IO) { Library.guideDir(id).deleteRecursively() }
+        app.say("$name could not be downloaded: ${e.message}")
+    } finally {
+        status(null)
+    }
+}

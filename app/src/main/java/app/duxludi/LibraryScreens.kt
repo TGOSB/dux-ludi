@@ -1,0 +1,379 @@
+package app.duxludi
+
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.IOException
+
+@Composable
+fun Header(title: String, onBack: (() -> Unit)?, tools: @Composable RowScope.() -> Unit = {}) =
+    Row(Modifier.fillMaxWidth().padding(start = if (onBack == null) 16.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+        onBack?.let { Tool(Icons.Back, "Back", onClick = it) }
+        Text(title, Modifier.weight(1f), fontFamily = FontFamily.Serif, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        tools()
+    }
+
+@Composable
+fun HomeScreen(app: MainActivity) {
+    var adding by rememberSaveable { mutableStateOf(false) }
+    val games = Library.games.sortedByDescending { it.opened }
+    val last = Library.guides.filter { it.opened > 0 }.maxByOrNull { it.opened }
+    Column(Modifier.fillMaxSize()) {
+        Header("Dux Ludi", null) {
+            Tool(Icons.Add, "Add a game") { adding = true }
+            if (Screens.other(app) != null) Tool(Icons.Swap, "Move to the other screen") { app.swapScreens() }
+            Tool(Icons.Tune, "Settings") { app.go(Place.Preferences) }
+        }
+        if (games.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                Text("What are you playing?", fontFamily = FontFamily.Serif, fontSize = 24.sp)
+                Text("Add a game, then find a guide for it online or bring your own files.", Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Button({ adding = true }) { Text("Add a game") }
+            }
+        } else {
+            LazyVerticalGrid(
+                GridCells.Adaptive(118.dp), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                last?.let { g ->
+                    item(key = "last", span = { GridItemSpan(maxLineSpan) }) { GuideRow(app, g, Library.game(g.gameId)?.name) }
+                }
+                items(games, key = { it.id }) { GameTile(it) { app.go(Place.OfGame(it.id)) } }
+            }
+        }
+    }
+    if (adding) NameDialog("Add a game", "Game name", "", { adding = false }) { app.go(Place.OfGame(Library.addGame(it).id)) }
+}
+
+@Composable
+private fun GameTile(game: Game, onClick: () -> Unit) = Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
+    val cover by produceState<ImageBitmap?>(null, game.cover) { value = withContext(Dispatchers.IO) { loadCover(game) } }
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
+        val image = cover
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        else Text(game.name.take(1).uppercase(), color = MaterialTheme.colorScheme.primary, fontFamily = FontFamily.Serif, fontSize = 56.sp)
+    }
+    Text(game.name, Modifier.padding(vertical = 6.dp), maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 15.sp, lineHeight = 19.sp)
+}
+
+private fun loadCover(game: Game): ImageBitmap? {
+    val path = Library.cover(game)?.path ?: return null
+    val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }.also { BitmapFactory.decodeFile(path, it) }
+    val sample = generateSequence(1) { it * 2 }.first { minOf(size.outWidth, size.outHeight) / (it * 2) < 400 }
+    return BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = sample })?.asImageBitmap()
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GuideRow(app: MainActivity, guide: Guide, gameName: String? = null) {
+    var menu by remember { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).clickable { app.goToGuide(guide.id) }.padding(14.dp, 10.dp)) {
+            Text(guide.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, lineHeight = 20.sp)
+            val read = when {
+                guide.opened == 0L -> "not started"
+                guide.progress >= 0.995f -> "finished"
+                else -> "${(guide.progress * 100).toInt()}% read"
+            }
+            Text(listOfNotNull(gameName, guide.kind.label, read).joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            if (guide.opened > 0) LinearProgressIndicator({ guide.progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp), drawStopIndicator = {})
+        }
+        Box {
+            Tool(Icons.More, "More for this guide") { menu = true }
+            DropdownMenu(menu, { menu = false }) {
+                if (Screens.other(app) != null) DropdownMenuItem({ Text("Open on the other screen") }, { menu = false; app.openOnOtherScreen(guide.id) })
+                DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
+                DropdownMenuItem({ Text("Delete") }, { menu = false; deleting = true })
+            }
+        }
+    }
+    if (renaming) NameDialog("Rename guide", "Title", guide.title, { renaming = false }) { Library.update(guide.copy(title = it)) }
+    if (deleting) ConfirmDialog("Delete this guide?", "\"${guide.title}\" and your place in it will be removed from this device.", "Delete", { deleting = false }) { Library.delete(guide) }
+}
+
+@Composable
+fun GameScreen(app: MainActivity, gameId: String) {
+    val game = Library.game(gameId) ?: return
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    var renaming by rememberSaveable { mutableStateOf(false) }
+    var deleting by rememberSaveable { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) scope.launch { importing = true; importAll(app, uris, gameId); importing = false }
+    }
+    val picture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) try {
+            app.contentResolver.openInputStream(uri)?.use { Library.setCover(game, it) }
+        } catch (e: IOException) {
+            app.say("That picture could not be read")
+        }
+    }
+    Column(Modifier.fillMaxSize()) {
+        Header(game.name, { app.back() }) {
+            Box {
+                Tool(Icons.More, "More for this game") { menu = true }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Choose cover picture") }, { menu = false; picture.launch(arrayOf("image/*")) })
+                    DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
+                    DropdownMenuItem({ Text("Delete game") }, { menu = false; deleting = true })
+                }
+            }
+        }
+        val guides = Library.guidesOf(gameId)
+        LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button({ app.go(Place.Web(gameId)) }) { Text("Find online") }
+                    OutlinedButton({ files.launch(arrayOf("*/*")) }, enabled = !importing) { Text(if (importing) "Adding…" else "Add files") }
+                }
+            }
+            item {
+                val tasks = Library.checklist(gameId)
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { app.go(Place.Tasks(gameId)) }.padding(vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Checklist")
+                    Text(if (tasks.isEmpty()) "Empty" else "${tasks.count { it.done }} of ${tasks.size} done", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                HorizontalDivider()
+            }
+            if (guides.isEmpty()) item { PanelNote("No guides yet.") }
+            items(guides, key = { it.id }) { GuideRow(app, it) }
+        }
+    }
+    if (renaming) NameDialog("Rename game", "Game name", game.name, { renaming = false }) { Library.update(game.copy(name = it)) }
+    if (deleting) ConfirmDialog(
+        "Delete ${game.name}?", "Its ${Library.guidesOf(gameId).size} guides and its checklist will be removed from this device.", "Delete", { deleting = false },
+    ) { app.back(); Library.delete(game) }
+}
+
+suspend fun importAll(app: MainActivity, uris: List<Uri>, gameId: String): Guide? {
+    var last: Guide? = null
+    for (uri in uris) {
+        try {
+            val guide = withContext(Dispatchers.IO) { Importer.fromUri(app, uri, gameId) }
+            Library.add(guide)
+            last = guide
+        } catch (e: IOException) {
+            app.say(e.message ?: "A file could not be added")
+        } catch (e: SecurityException) {
+            app.say("The other app did not allow that file to be read")
+        }
+    }
+    return last
+}
+
+/** Shown when another app sends a file to Dux Ludi. */
+@Composable
+fun ChooseGame(app: MainActivity) {
+    var adding by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    fun put(gameId: String) {
+        val uris = app.incoming
+        app.incoming = emptyList()
+        app.lifecycleScope.launch { importAll(app, uris, gameId)?.let { app.goToGuide(it.id) } }
+    }
+    if (adding) return NameDialog("Add a game", "Game name", "", { adding = false }) { put(Library.addGame(it).id) }
+    AlertDialog(
+        { app.incoming = emptyList() },
+        confirmButton = { TextButton({ adding = true }) { Text("New game") } },
+        dismissButton = { TextButton({ app.incoming = emptyList() }) { Text("Cancel") } },
+        title = { Text("Which game is this for?") },
+        text = {
+            LazyColumn {
+                items(Library.games.sortedByDescending { it.opened }) { g ->
+                    Text(g.name, Modifier.fillMaxWidth().clickable { put(g.id) }.padding(vertical = 14.dp))
+                }
+            }
+        },
+    )
+}
+
+@Composable
+fun ChecklistScreen(app: MainActivity, gameId: String) {
+    val items = Library.checklist(gameId)
+    var text by rememberSaveable { mutableStateOf("") }
+    fun add() {
+        val new = text.lines().map { it.trim().removePrefix("- ").trim() }.filter { it.isNotEmpty() }.map { CheckItem(it, false) }
+        if (new.isNotEmpty()) Library.setChecklist(gameId, items + new)
+        text = ""
+    }
+    Column(Modifier.fillMaxSize()) {
+        Header("Checklist", { app.back() }) {
+            if (items.any { it.done }) TextButton({ Library.setChecklist(gameId, items.filterNot { it.done }) }) { Text("Clear done") }
+        }
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                text, { text = it }, Modifier.weight(1f), placeholder = { Text("Add an item, or paste a list") }, maxLines = 3,
+                keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),
+            )
+            Tool(Icons.Add, "Add") { add() }
+        }
+        LazyColumn(Modifier.padding(top = 8.dp)) {
+            itemsIndexed(items) { i, item ->
+                Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CheckRow(gameId, items, i, item, Modifier.weight(1f))
+                    Tool(Icons.Close, "Remove item") { Library.setChecklist(gameId, items.toMutableList().also { it.removeAt(i) }) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun PreferencesScreen(app: MainActivity) {
+    val s = Library.settings
+    var restoring by remember { mutableStateOf<Uri?>(null) }
+    var busy by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val backup = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        if (uri != null) scope.launch {
+            busy = "Backing up…"
+            val index = Library.snapshot()
+            app.say(try {
+                withContext(Dispatchers.IO) { (app.contentResolver.openOutputStream(uri) ?: throw IOException()).use { Library.backup(index, it) } }
+                "Backup saved"
+            } catch (e: IOException) { "The backup could not be written" })
+            busy = null
+        }
+    }
+    val restore = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { restoring = it }
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Header("Settings", { app.back() })
+        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Title("Colours")
+            Choices(Look.entries.map { it.label }, Look.of(s.theme).ordinal) { Library.update(s.copy(theme = Look.entries[it].name)) }
+            Title("Reading")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Text size", Modifier.weight(1f))
+                TextButton({ Library.update(s.copy(textSize = (s.textSize - 1).coerceAtLeast(9))) }) { Text("A−") }
+                Text("${s.textSize}")
+                TextButton({ Library.update(s.copy(textSize = (s.textSize + 1).coerceAtMost(40))) }) { Text("A+") }
+            }
+            Choices(FONTS.keys.toList(), FONTS.keys.indexOf(s.font)) { Library.update(s.copy(font = FONTS.keys.elementAt(it))) }
+            Toggle("Justify text", null, s.justify) { Library.update(s.copy(justify = it)) }
+            Toggle("Keep the screen on while reading", null, s.keepScreenOn) { Library.update(s.copy(keepScreenOn = it)) }
+            Title("Two screens")
+            Toggle("Open on the smaller screen", "On a Thor, that is the bottom one", s.smallScreenFirst) { Library.update(s.copy(smallScreenFirst = it)) }
+            Toggle("Leave the controller with the game", "While you read, buttons keep going to the other screen. Turn off to page with L1 and R1.", s.handsOff) { Library.update(s.copy(handsOff = it)) }
+            Title("Backup")
+            Text("Deleting the app deletes your guides, so keep a backup somewhere else.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.padding(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ backup.launch("dux-ludi-backup.zip") }, enabled = busy == null) { Text(busy ?: "Back up") }
+                OutlinedButton({ restore.launch(arrayOf("application/zip", "application/octet-stream")) }, enabled = busy == null) { Text("Restore") }
+            }
+        }
+    }
+    restoring?.let { uri ->
+        ConfirmDialog("Restore this backup?", "It replaces all ${Library.guides.size} guides now on this device.", "Restore", { restoring = null }) {
+            app.lifecycleScope.launch {
+                busy = "Restoring…"
+                app.say(try {
+                    val index = withContext(Dispatchers.IO) { (app.contentResolver.openInputStream(uri) ?: throw IOException()).use { Library.unpack(it) } }
+                    Library.adopt(index)
+                    "Library restored"
+                } catch (e: IOException) { "The backup could not be read" }
+                catch (e: IllegalArgumentException) { e.message ?: "This file is not a Dux Ludi backup" }
+                catch (e: org.json.JSONException) { "This backup is damaged" })
+                busy = null
+            }
+        }
+    }
+}
+
+@Composable
+private fun Title(text: String) = Text(text, Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.primary, fontFamily = FontFamily.Serif, fontSize = 18.sp)
+
+@Composable
+fun NameDialog(title: String, label: String, start: String, onClose: () -> Unit, onDone: (String) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(start) }
+    fun finish() { if (text.isNotBlank()) { onClose(); onDone(text.trim()) } }
+    AlertDialog(
+        onClose, title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                text, { text = it }, label = { Text(label) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(KeyboardCapitalization.Words, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { finish() }),
+            )
+        },
+        confirmButton = { TextButton({ finish() }, enabled = text.isNotBlank()) { Text(if (start.isEmpty()) "Add" else "Rename") } },
+        dismissButton = { TextButton(onClose) { Text("Cancel") } },
+    )
+}
+
+@Composable
+fun ConfirmDialog(title: String, text: String, action: String, onClose: () -> Unit, onDone: () -> Unit) = AlertDialog(
+    onClose, title = { Text(title) }, text = { Text(text) },
+    confirmButton = { TextButton({ onClose(); onDone() }) { Text(action) } },
+    dismissButton = { TextButton(onClose) { Text("Cancel") } },
+)
