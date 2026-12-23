@@ -1,12 +1,25 @@
 package app.duxludi
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -15,30 +28,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Page, ink and rubric colours. The rubric marks headings, as the red titles in old manuscripts did. */
 enum class Look(val label: String, bg: Long, ink: Long, rubric: Long, raised: Long, val dark: Boolean) {
-    Oled("OLED black", 0xFF000000, 0xFFE6DED0, 0xFFF0675A, 0xFF1A1514, true),
+    Oled("OLED black", 0xFF000000, 0xFFE6DED0, 0xFFF0675A, 0xFF000000, true),
     Vellum("Vellum", 0xFFEFE6D3, 0xFF2A211B, 0xFFA3261C, 0xFFE1D5BC, false),
     Paper("White paper", 0xFFFFFFFF, 0xFF1B1B1B, 0xFFB3261E, 0xFFEDEDED, false),
     Slate("Slate", 0xFF1D2126, 0xFFD5DBE1, 0xFF7FB4E6, 0xFF2B3138, true),
     Midnight("Midnight", 0xFF0B1226, 0xFFD3DAF0, 0xFFE8B45A, 0xFF18213C, true),
     Terminal("Green terminal", 0xFF020A04, 0xFF6FE08A, 0xFFC9F7A5, 0xFF0D1D11, true),
     Amber("Amber terminal", 0xFF0C0700, 0xFFFFB547, 0xFFFFDD9E, 0xFF211603, true),
-    Night("Red night light", 0xFF000000, 0xFFC2453A, 0xFFFF7A6B, 0xFF1C0705, true),
+    Night("Red night light", 0xFF000000, 0xFFC2453A, 0xFFFF7A6B, 0xFF000000, true),
     HandheldGreen("Pocket green", 0xFFC4CFA1, 0xFF1F2A13, 0xFF4B5E1C, 0xFFB2BE8C, false),
-    Contrast("High contrast", 0xFF000000, 0xFFFFFFFF, 0xFFFFE14D, 0xFF262626, true);
+    Contrast("High contrast", 0xFF000000, 0xFFFFFFFF, 0xFFFFE14D, 0xFF000000, true);
 
     val bg = Color(bg)
     val ink = Color(ink)
     val rubric = Color(rubric)
     val raised = Color(raised)
+    /** Panels in these themes are as black as the page, so an outline marks their edges and the pixels stay off. */
+    val flat = bg == raised
     val quiet = this.ink.copy(alpha = 0.68f)
 
     companion object {
@@ -64,6 +83,41 @@ fun DuxTheme(look: Look, content: @Composable () -> Unit) {
     )
 }
 
+/** The background of a panel, row or tile. */
+@Composable
+fun Modifier.raised(shape: Shape = RectangleShape): Modifier {
+    val colors = MaterialTheme.colorScheme
+    val back = clip(shape).background(colors.surfaceVariant)
+    return if (colors.surfaceVariant != colors.background) back else back.border(1.dp, colors.outlineVariant, shape)
+}
+
+/** The outline a menu or dialog needs when it is as black as what is behind it. */
+@Composable
+fun edge(): BorderStroke? = MaterialTheme.colorScheme.let { if (it.surfaceVariant == it.background) BorderStroke(1.dp, it.outline) else null }
+
+@Composable
+fun Modifier.dialogEdge(): Modifier = edge()?.let { border(it, MaterialTheme.shapes.extraLarge) } ?: this
+
+/** Every theme as a sample of its own page. */
+@Composable
+fun ThemePicker(modifier: Modifier = Modifier) {
+    val picked = Look.of(Library.settings.theme)
+    val row = rememberScrollState()
+    Row(modifier.fillMaxWidth().horizontalScroll(row), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Look.entries.forEach { look ->
+            val shape = RoundedCornerShape(6.dp)
+            Column(
+                Modifier.width(104.dp).clip(shape).background(look.bg)
+                    .border(if (look == picked) 2.dp else 1.dp, if (look == picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, shape)
+                    .selectable(look == picked, role = Role.RadioButton) { Library.update(Library.settings.copy(theme = look.name)) }.padding(10.dp, 8.dp),
+            ) {
+                Text("1. Start", color = look.rubric, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text(look.label, color = look.ink, fontSize = 12.sp, lineHeight = 15.sp, minLines = 2)
+            }
+        }
+    }
+}
+
 object Icons {
     private fun icon(path: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)
         .addPath(addPathNodes(path), fill = SolidColor(Color.Black)).build()
@@ -79,7 +133,8 @@ object Icons {
     val Close = icon("M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z")
     val Add = icon("M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
     val Tune = icon("M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z")
-    val Mark = icon("M4,3h16v8H4zM7,13h10v8H7z")
+    val Theme = icon("M12,2a10,10 0,1 0,0,20a10,10 0,1 0,0,-20zM12,20V4a8,8 0,0 1,0,16z")
+    val Pen = icon("M3,17.25V21h3.75L17.81,9.94l-3.75,-3.75L3,17.25zM20.71,7.04c0.39,-0.39 0.39,-1.02 0,-1.41l-2.34,-2.34c-0.39,-0.39 -1.02,-0.39 -1.41,0l-1.83,1.83 3.75,3.75 1.83,-1.83z")
 }
 
 /** A square icon button that is easy to hit with a thumb on a small screen. */

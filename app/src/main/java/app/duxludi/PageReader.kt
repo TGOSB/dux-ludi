@@ -9,6 +9,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.animateScrollBy
@@ -38,6 +39,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,6 +68,10 @@ interface Pages : AutoCloseable {
 
 /** Android refuses to draw bitmaps over 100 MB, so stay under 24 million pixels. */
 private const val MAX_PIXELS = 24_000_000
+
+private val NEGATIVE = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f,
+)))
 
 class PdfPages(file: File) : Pages {
     private val pdf = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
@@ -128,7 +135,6 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
     val lock = remember(guide.id) { Mutex() }
     var pages by remember(guide.id) { mutableStateOf<Pages?>(null) }
     LaunchedEffect(guide.id) {
-        state.canSearch = false
         pages = withContext(Dispatchers.IO) {
             val file = Library.guideFile(guide)
             try {
@@ -193,11 +199,14 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
                             across.scrollTo(((across.value + centre.x) * grown - centre.x).toInt())
                             list.scrollToItem(list.firstVisibleItemIndex, ((list.firstVisibleItemScrollOffset + centre.y) * grown - centre.y).toInt().coerceAtLeast(0))
                         }
+                        val pan = event.calculatePan()
+                        across.dispatchRawDelta(-pan.x)
+                        list.dispatchRawDelta(-pan.y)
                         event.changes.forEach { it.consume() }
                     }
                 } while (event.changes.any { it.pressed })
             }
-        }.pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoom = if (zoom > 1.1f) 1f else 2.5f }) { onTap() } },
+        }.pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (!state.markup.on) zoom = if (zoom > 1.1f) 1f else 2.5f }) { if (!state.markup.on) onTap() } },
     ) {
         val width = maxWidth * zoom
         val pixels = with(LocalDensity.current) { maxWidth.toPx() }
@@ -210,7 +219,8 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
                         value = withContext(Dispatchers.IO) { lock.withLock { open.draw(page, (pixels * sharpness).toInt()) } }
                     }
                     Box(Modifier.fillMaxWidth().padding(bottom = 6.dp).aspectRatio(open.shapes[page]), Alignment.Center) {
-                        bitmap?.let { Image(it.asImageBitmap(), "Page ${page + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds) }
+                        bitmap?.let { Image(it.asImageBitmap(), "Page ${page + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = if (guide.darkPages) NEGATIVE else null) }
+                        MarkLayer(guide.id, page, state.markup)
                     }
                 }
             }

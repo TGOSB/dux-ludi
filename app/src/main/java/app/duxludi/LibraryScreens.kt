@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,12 +79,14 @@ fun Header(title: String, onBack: (() -> Unit)?, tools: @Composable RowScope.() 
 @Composable
 fun HomeScreen(app: MainActivity) {
     var adding by rememberSaveable { mutableStateOf(false) }
+    var theming by rememberSaveable { mutableStateOf(false) }
     val games = Library.games.sortedByDescending { it.opened }
     val last = Library.guides.filter { it.opened > 0 }.maxByOrNull { it.opened }
     Column(Modifier.fillMaxSize()) {
         Header("Dux Ludi", null) {
             Tool(Icons.Add, "Add a game") { adding = true }
             if (Screens.other(app) != null) Tool(Icons.Swap, "Move to the other screen") { app.swapScreens() }
+            Tool(Icons.Theme, "Theme") { theming = true }
             Tool(Icons.Tune, "Settings") { app.go(Place.Preferences) }
         }
         if (games.isEmpty()) {
@@ -106,13 +107,17 @@ fun HomeScreen(app: MainActivity) {
             }
         }
     }
+    if (theming) AlertDialog(
+        { theming = false }, modifier = Modifier.dialogEdge(), title = { Text("Theme") }, text = { ThemePicker() },
+        confirmButton = { TextButton({ theming = false }) { Text("Done") } },
+    )
     if (adding) NameDialog("Add a game", "Game name", "", { adding = false }) { app.go(Place.OfGame(Library.addGame(it).id)) }
 }
 
 @Composable
 private fun GameTile(game: Game, onClick: () -> Unit) = Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
     val cover by produceState<ImageBitmap?>(null, game.cover) { value = withContext(Dispatchers.IO) { loadCover(game) } }
-    Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), Alignment.Center) {
+    Box(Modifier.fillMaxWidth().aspectRatio(1f).raised(RoundedCornerShape(6.dp)), Alignment.Center) {
         val image = cover
         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Text(game.name.take(1).uppercase(), color = MaterialTheme.colorScheme.primary, fontFamily = FontFamily.Serif, fontSize = 56.sp)
@@ -133,7 +138,7 @@ private fun GuideRow(app: MainActivity, guide: Guide, gameName: String? = null) 
     var menu by remember { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var deleting by rememberSaveable { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().raised(RoundedCornerShape(6.dp)), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable { app.goToGuide(guide.id) }.padding(14.dp, 10.dp)) {
             Text(guide.title, maxLines = 2, overflow = TextOverflow.Ellipsis, fontSize = 16.sp, lineHeight = 20.sp)
             val read = when {
@@ -146,7 +151,7 @@ private fun GuideRow(app: MainActivity, guide: Guide, gameName: String? = null) 
         }
         Box {
             Tool(Icons.More, "More for this guide") { menu = true }
-            DropdownMenu(menu, { menu = false }) {
+            DropdownMenu(menu, { menu = false }, border = edge()) {
                 if (Screens.other(app) != null) DropdownMenuItem({ Text("Open on the other screen") }, { menu = false; app.openOnOtherScreen(guide.id) })
                 DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
                 DropdownMenuItem({ Text("Delete") }, { menu = false; deleting = true })
@@ -180,7 +185,7 @@ fun GameScreen(app: MainActivity, gameId: String) {
         Header(game.name, { app.back() }) {
             Box {
                 Tool(Icons.More, "More for this game") { menu = true }
-                DropdownMenu(menu, { menu = false }) {
+                DropdownMenu(menu, { menu = false }, border = edge()) {
                     DropdownMenuItem({ Text("Choose cover picture") }, { menu = false; picture.launch(arrayOf("image/*")) })
                     DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
                     DropdownMenuItem({ Text("Delete game") }, { menu = false; deleting = true })
@@ -244,7 +249,7 @@ fun ChooseGame(app: MainActivity) {
     }
     if (adding) return NameDialog("Add a game", "Game name", "", { adding = false }) { put(Library.addGame(it).id) }
     AlertDialog(
-        { app.incoming = emptyList() },
+        { app.incoming = emptyList() }, modifier = Modifier.dialogEdge(),
         confirmButton = { TextButton({ adding = true }) { Text("New game") } },
         dismissButton = { TextButton({ app.incoming = emptyList() }) { Text("Cancel") } },
         title = { Text("Which game is this for?") },
@@ -311,8 +316,8 @@ fun PreferencesScreen(app: MainActivity) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Header("Settings", { app.back() })
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Title("Colours")
-            Choices(Look.entries.map { it.label }, Look.of(s.theme).ordinal) { Library.update(s.copy(theme = Look.entries[it].name)) }
+            Title("Theme")
+            ThemePicker()
             Title("Reading")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Text size", Modifier.weight(1f))
@@ -359,7 +364,7 @@ fun NameDialog(title: String, label: String, start: String, onClose: () -> Unit,
     var text by rememberSaveable { mutableStateOf(start) }
     fun finish() { if (text.isNotBlank()) { onClose(); onDone(text.trim()) } }
     AlertDialog(
-        onClose, title = { Text(title) },
+        onClose, modifier = Modifier.dialogEdge(), title = { Text(title) },
         text = {
             OutlinedTextField(
                 text, { text = it }, label = { Text(label) }, singleLine = true,
@@ -373,7 +378,7 @@ fun NameDialog(title: String, label: String, start: String, onClose: () -> Unit,
 
 @Composable
 fun ConfirmDialog(title: String, text: String, action: String, onClose: () -> Unit, onDone: () -> Unit) = AlertDialog(
-    onClose, title = { Text(title) }, text = { Text(text) },
+    onClose, modifier = Modifier.dialogEdge(), title = { Text(title) }, text = { Text(text) },
     confirmButton = { TextButton({ onClose(); onDone() }) { Text(action) } },
     dismissButton = { TextButton(onClose) { Text("Cancel") } },
 )

@@ -5,6 +5,7 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Keeps guides by game: TXT, HTML, PDF, CBZ, XLSX and pictures
 - Reflows old fixed-width text guides to fit the screen, and leaves maps and tables as they were
 - Finds sections, searches, bookmarks, and remembers your place
+- Draws, circles and labels things on maps, PDFs and comics
 - Saves guides from the web for reading offline, including guides spread over several pages
 - Opens on the smaller screen, and leaves the controller with the game while you read
 - No accounts, no ads, no tracking. The app only uses the internet when you browse for a guide

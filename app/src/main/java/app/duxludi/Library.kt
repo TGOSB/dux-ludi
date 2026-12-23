@@ -42,6 +42,7 @@ data class Guide(
     val font: String? = null,
     val reflow: Boolean = true,
     val bookmarks: List<Float> = emptyList(),
+    val darkPages: Boolean = false,
 )
 
 data class Settings(
@@ -76,6 +77,8 @@ object Library {
     }
 
     fun guideDir(id: String) = File(root, "guides/$id").apply { mkdirs() }
+    fun guideDirExists(id: String) = File(root, "guides/$id").isDirectory
+    fun inBackground(work: () -> Unit) = writer.execute(work)
     fun guideFile(g: Guide) = File(guideDir(g.id), g.file)
     fun cover(g: Game): File? = g.cover?.let { File(root, "covers/$it") }?.takeIf { it.exists() }
     fun game(id: String?) = games.firstOrNull { it.id == id }
@@ -178,7 +181,7 @@ object Library {
             JSONObject().put("id", it.id).put("game", it.gameId).put("title", it.title).put("kind", it.kind.name)
                 .put("file", it.file).putOpt("source", it.source).put("position", it.position.toDouble())
                 .put("progress", it.progress.toDouble()).put("opened", it.opened).putOpt("textSize", it.textSize)
-                .putOpt("font", it.font).put("reflow", it.reflow)
+                .putOpt("font", it.font).put("reflow", it.reflow).put("darkPages", it.darkPages)
                 .put("bookmarks", JSONArray(it.bookmarks.map { b -> b.toDouble() }))
         }))
         put("checklists", JSONObject().also { all ->
@@ -203,6 +206,7 @@ object Library {
                 it.optDouble("progress", 0.0).toFloat(), it.optLong("opened"),
                 if (it.has("textSize")) it.getInt("textSize") else null, it.text("font"), it.optBoolean("reflow", true),
                 it.optJSONArray("bookmarks")?.let { a -> List(a.length()) { i -> a.getDouble(i).toFloat() } }.orEmpty(),
+                it.optBoolean("darkPages"),
             )
         }
         val lists = o.optJSONObject("checklists") ?: JSONObject()
@@ -263,6 +267,7 @@ object Library {
     /** Replaces the library with the unpacked backup. */
     fun adopt(index: String) {
         fromJson(JSONObject(index))
+        MarkStore.forgetAll()
         for (folder in listOf("guides", "covers")) {
             File(root, folder).deleteRecursively()
             File(root, "restore/$folder").renameTo(File(root, folder))

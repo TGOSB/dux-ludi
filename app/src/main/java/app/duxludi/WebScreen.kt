@@ -233,7 +233,7 @@ fun WebScreen(app: MainActivity, gameId: String) {
             }
         }
         if (started) Row(
-            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp, 2.dp), verticalAlignment = Alignment.CenterVertically,
+            Modifier.fillMaxWidth().raised().padding(12.dp, 2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(saving ?: "Save to ${game.name}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (saving != null) {

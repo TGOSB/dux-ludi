@@ -69,9 +69,9 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
     var progress by mutableFloatStateOf(start.progress)
     var matches by mutableIntStateOf(0)
     var match by mutableIntStateOf(0)
-    var canSearch by mutableStateOf(true)
     var error by mutableStateOf<String?>(null)
     var panel by mutableStateOf(Panel.None)
+    val markup = Markup()
     val panelOpen get() = panel != Panel.None
 
     /** Scrolls by a fraction of the screen's height. */
@@ -127,7 +127,11 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
         delay(600)
         savePlace(guideId, state)
     }
-    BackHandler(state.panelOpen) { state.panel = ReaderState.Panel.None }
+    BackHandler(state.panelOpen || state.markup.on) {
+        if (state.markup.labelling != null) state.markup.labelling = null
+        else if (state.markup.on) state.markup.stop()
+        else state.panel = ReaderState.Panel.None
+    }
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -142,7 +146,7 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
         if (state.panelOpen && state.panel != ReaderState.Panel.Search) {
             Panel(state, guide, app, Modifier.fillMaxWidth().weight(1.4f, fill = false))
         }
-        if (bar || state.panelOpen) ReaderBar(app, guide, state)
+        if (bar || state.panelOpen || state.markup.on) ReaderBar(app, guide, state)
     }
 }
 
@@ -156,17 +160,22 @@ private fun savePlace(id: String, state: ReaderState) {
 @Composable
 private fun ReaderBar(app: MainActivity, guide: Guide, state: ReaderState) {
     val colors = MaterialTheme.colorScheme
-    Column(Modifier.background(colors.surfaceVariant)) {
+    Column(Modifier.raised()) {
         Box(Modifier.fillMaxWidth().height(2.dp)) {
             Box(Modifier.fillMaxWidth(state.progress.coerceIn(0f, 1f)).height(2.dp).background(colors.primary))
         }
+        if (state.markup.on) return@Column MarkBar(app, guide.id, state.markup)
         if (state.panel == ReaderState.Panel.Search) return@Column SearchBar(app, state)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
             Tool(Icons.Back, "Leave guide") { app.back() }
             Tool(Icons.Previous, "Previous section", enabled = state.contents.isNotEmpty()) { state.section(-1) }
             Tool(Icons.Contents, "Contents") { state.toggleContents() }
             Tool(Icons.Next, "Next section", enabled = state.contents.isNotEmpty()) { state.section(1) }
-            Tool(Icons.Search, "Search", enabled = state.canSearch) { state.panel = ReaderState.Panel.Search }
+            if (guide.kind == Kind.TEXT || guide.kind == Kind.HTML) {
+                Tool(Icons.Search, "Search") { state.panel = ReaderState.Panel.Search }
+            } else {
+                Tool(Icons.Pen, "Draw and label") { state.panel = ReaderState.Panel.None; state.markup.on = true }
+            }
             Tool(Icons.Bookmark, "Bookmarks") { state.toggle(ReaderState.Panel.Bookmarks) }
             Tool(Icons.Tune, "Reading settings") { state.toggle(ReaderState.Panel.Display) }
             if (Screens.other(app) != null) Tool(Icons.Swap, "Move to the other screen") { app.swapScreens() }
@@ -224,7 +233,7 @@ private fun SearchBar(app: MainActivity, state: ReaderState) {
 
 @Composable
 private fun Panel(state: ReaderState, guide: Guide, app: MainActivity, modifier: Modifier) {
-    Box(modifier.background(MaterialTheme.colorScheme.surfaceVariant)) {
+    Box(modifier.raised()) {
         when (state.panel) {
             ReaderState.Panel.Contents -> ContentsPanel(state)
             ReaderState.Panel.Bookmarks -> BookmarksPanel(state, guide)
@@ -300,8 +309,9 @@ private fun DisplayPanel(state: ReaderState, guide: Guide, app: MainActivity) = 
         Choices(FONTS.keys.toList(), FONTS.keys.indexOf(font)) { Library.update(guide.copy(font = FONTS.keys.elementAt(it))) }
     } else {
         Text("Pinch to zoom.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Toggle("Dark pages", "Turns white pages black. Pictures look like negatives.", guide.darkPages) { Library.update(guide.copy(darkPages = it)) }
     }
-    Choices(Look.entries.map { it.label }, Look.of(s.theme).ordinal) { Library.update(s.copy(theme = Look.entries[it].name)) }
+    ThemePicker(Modifier.padding(vertical = 6.dp))
     if (Screens.other(app) != null) {
         Toggle("Leave the controller with the game", "Turn off to page through the guide with L1 and R1", s.handsOff) { Library.update(s.copy(handsOff = it)) }
     }
