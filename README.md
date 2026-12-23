@@ -19,6 +19,7 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Saves guides from the web for reading offline, including guides spread over several pages
 - Opens two guides side by side in their own windows
 - Opens on the smaller screen, and leaves the controller with the game while you read
+- Speaks English, German, Spanish, French, Italian, Polish, Portuguese and Turkish
 - No ads, and no account needed
 
 ## Privacy
@@ -46,6 +47,9 @@ Without your own key the APK is signed with your machine's debug key. To use a l
 PKCS12 file holding a key named `duxludi`, and `DUXLUDI_KEYSTORE_PASSWORD` to its password.
 
 `screentest` is a small separate app that shows which screen receives the controller's buttons.
+
+The app's texts are in `app/src/main/assets/languages`, one file per language, with the English text as the key. Claude wrote
+the translations and no native speaker has checked them yet, so corrections are welcome.
 
 Guides belong to the people who wrote them. Save them for your own use and don't share the copies.
 

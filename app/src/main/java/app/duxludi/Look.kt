@@ -123,7 +123,7 @@ fun ThemePicker(modifier: Modifier = Modifier, sample: Dp = 104.dp) {
                     .selectable(look == picked, role = Role.RadioButton) { Library.update(Library.settings.copy(theme = look.name)) }.padding(10.dp, 8.dp),
             ) {
                 Text("1. Start", color = look.rubric, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                Text(look.label, color = look.ink, fontSize = 12.sp, lineHeight = 15.sp, minLines = 2)
+                Text(tr(look.label), color = look.ink, fontSize = 12.sp, lineHeight = 15.sp, minLines = 2)
             }
         }
     }

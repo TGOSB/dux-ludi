@@ -151,7 +151,7 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
                 null
             }
         }
-        if (pages == null) state.error = "This file could not be opened. It may be damaged or need a password."
+        if (pages == null) state.error = tr("This file could not be opened. It may be damaged or need a password.")
     }
     val open = pages
     if (open == null) {
@@ -169,7 +169,7 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
     val across = rememberScrollState()
     LaunchedEffect(open) {
         fun height(page: Int) = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == page }?.size ?: 0
-        state.contents = if (open.shapes.size > 1) open.shapes.indices.map { Entry("Page ${it + 1}", 0, it.toFloat()) } else emptyList()
+        state.contents = if (open.shapes.size > 1) open.shapes.indices.map { Entry(tr("Page {0}", it + 1), 0, it.toFloat()) } else emptyList()
         state.scroll = { list.animateScrollBy(it * list.layoutInfo.viewportSize.height) }
         state.drift = { list.scrollBy(it * list.layoutInfo.viewportSize.height) }
         state.goTo = {
@@ -222,7 +222,7 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
                         value = withContext(Dispatchers.IO) { lock.withLock { open.draw(page, (pixels * sharpness).toInt()) } }
                     }
                     Box(Modifier.fillMaxWidth().padding(bottom = 6.dp).aspectRatio(open.shapes[page]), Alignment.Center) {
-                        bitmap?.let { Image(it.asImageBitmap(), "Page ${page + 1}", Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = if (guide.darkPages) NEGATIVE else null) }
+                        bitmap?.let { Image(it.asImageBitmap(), tr("Page {0}", page + 1), Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds, colorFilter = if (guide.darkPages) NEGATIVE else null) }
                         MarkLayer(guide.id, page, state.markup)
                     }
                 }

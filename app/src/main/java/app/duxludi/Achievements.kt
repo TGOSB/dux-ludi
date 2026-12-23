@@ -87,10 +87,10 @@ object Retro {
         Net.get("$API$page?u=${Net.encode(name)}&y=${Net.encode(key)}$query")
     } catch (e: HttpProblem) {
         throw IOException(when (e.code) {
-            401, 403, 419 -> "RetroAchievements didn't accept that name and key"
-            404 -> "RetroAchievements doesn't know that name or game"
-            429 -> "RetroAchievements is limiting requests. Try again in a minute."
-            else -> "RetroAchievements answered with error ${e.code}"
+            401, 403, 419 -> tr("RetroAchievements didn't accept that name and key")
+            404 -> tr("RetroAchievements doesn't know that name or game")
+            429 -> tr("RetroAchievements is limiting requests. Try again in a minute.")
+            else -> tr("RetroAchievements answered with error {0}", e.code)
         })
     }
 

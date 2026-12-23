@@ -23,7 +23,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 /** A server answered, but not with what was asked for. */
-class HttpProblem(val code: Int, val body: String) : IOException("The server answered with error $code")
+class HttpProblem(val code: Int, val body: String) : IOException(tr("The server answered with error {0}", code))
 
 /** Plain web requests. All of these block, so call them off the main thread. */
 object Net {

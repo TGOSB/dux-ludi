@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         Library.load(this)
+        Lang.use(this, Library.settings.language)
         if (state == null && movedToSmallScreen()) return
         if (state == null) startAt(intent) else state.getString(Screens.GUIDE)?.let { goToGuide(it) }
 
@@ -191,23 +192,23 @@ class MainActivity : ComponentActivity() {
 
     /** Moves this window, with whatever it is showing, to the other screen. */
     fun swapScreens() {
-        val target = Screens.other(this) ?: return say("There is only one screen")
+        val target = Screens.other(this) ?: return say(tr("There is only one screen"))
         val place = places.last()
         val moved = Screens.open(
             this, target, (place as? Place.Reading)?.guideId,
             (place as? Place.OfGame)?.id ?: (place as? Place.Tasks)?.gameId ?: (place as? Place.Web)?.gameId ?: (place as? Place.Achievements)?.gameId ?: (place as? Place.Manuals)?.gameId ?: (place as? Place.Cover)?.gameId,
         )
-        if (moved) finishAndRemoveTask() else say("This device won't open the app on the other screen")
+        if (moved) finishAndRemoveTask() else say(tr("This device won't open the app on the other screen"))
     }
 
     fun openOnOtherScreen(guideId: String) {
-        val target = Screens.other(this) ?: return say("There is only one screen")
-        if (!Screens.open(this, target, guideId)) say("This device won't open the app on the other screen")
+        val target = Screens.other(this) ?: return say(tr("There is only one screen"))
+        if (!Screens.open(this, target, guideId)) say(tr("This device won't open the app on the other screen"))
     }
 
     /** A second window beside this one, for two guides at once. */
     fun openAnother(guideId: String? = null) {
-        if (!Screens.open(this, Screens.current(this), guideId, beside = true)) say("This device won't open another window")
+        if (!Screens.open(this, Screens.current(this), guideId, beside = true)) say(tr("This device won't open another window"))
     }
 
     fun say(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()

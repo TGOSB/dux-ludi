@@ -189,14 +189,14 @@ fun MarkBar(app: MainActivity, guideId: String, markup: Markup) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (choosingInk) INKS.forEach { (name, value) ->
-                InkDot(value.toInt(), "$name ink", markup.ink == value.toInt()) { markup.ink = value.toInt(); choosingInk = false }
+                InkDot(value.toInt(), tr("{0} ink", tr(name)), markup.ink == value.toInt()) { markup.ink = value.toInt(); choosingInk = false }
             } else MarkTool.entries.forEach { t ->
-                FilterChip(markup.tool == t, { markup.tool = t }, { Text(t.label, fontSize = 13.sp) }, Modifier.padding(end = 3.dp))
+                FilterChip(markup.tool == t, { markup.tool = t }, { Text(tr(t.label), fontSize = 13.sp) }, Modifier.padding(end = 3.dp))
             }
         }
-        if (!choosingInk) InkDot(markup.ink, "Change color", false) { choosingInk = true }
-        Tool(Icons.Undo, "Undo", enabled = marks.isNotEmpty()) { marks.removeAt(marks.lastIndex); MarkStore.save(guideId) }
-        TextButton({ markup.stop() }) { Text("Done") }
+        if (!choosingInk) InkDot(markup.ink, tr("Change color"), false) { choosingInk = true }
+        Tool(Icons.Undo, tr("Undo"), enabled = marks.isNotEmpty()) { marks.removeAt(marks.lastIndex); MarkStore.save(guideId) }
+        TextButton({ markup.stop() }) { Text(tr("Done")) }
     }
 }
 
@@ -221,17 +221,17 @@ private fun LabelField(app: MainActivity, onCancel: () -> Unit, onDone: (String)
         focus.requestFocus()
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Tool(Icons.Close, "Cancel label") { onCancel() }
+        Tool(Icons.Close, tr("Cancel label")) { onCancel() }
         BasicTextField(
             text, { text = it.take(60) }, Modifier.weight(1f).padding(horizontal = 4.dp).focusRequester(focus),
             textStyle = TextStyle(color = colors.onSurface, fontSize = 17.sp), singleLine = true, cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { finish() }),
             decorationBox = { field ->
-                if (text.isEmpty()) Text("Label for this spot", color = colors.onSurfaceVariant, fontSize = 17.sp)
+                if (text.isEmpty()) Text(tr("Label for this spot"), color = colors.onSurfaceVariant, fontSize = 17.sp)
                 field()
             },
         )
-        TextButton({ finish() }) { Text("Add") }
+        TextButton({ finish() }) { Text(tr("Add")) }
     }
 }

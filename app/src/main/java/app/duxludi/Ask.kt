@@ -133,10 +133,10 @@ object Ask {
 
     fun readClaude(text: String): String {
         val o = JSONObject(text)
-        if (o.optString("stop_reason") == "refusal") throw IOException("Claude declined to answer that")
+        if (o.optString("stop_reason") == "refusal") throw IOException(tr("Claude declined to answer that"))
         val content = o.getJSONArray("content")
         return List(content.length()) { content.getJSONObject(it) }.filter { it.optString("type") == "text" }.joinToString("") { it.getString("text") }.trim()
-            .ifEmpty { throw IOException("Claude sent an empty answer") }
+            .ifEmpty { throw IOException(tr("Claude sent an empty answer")) }
     }
 
     /** Any server with an OpenAI-style address, such as Ollama or LM Studio on a home computer. */
@@ -144,11 +144,11 @@ object Ask {
         val url = chatUrl(address)
         val body = JSONObject().put("model", model).put("messages", JSONArray()
             .put(JSONObject().put("role", "system").put("content", rules)).put(JSONObject().put("role", "user").put("content", prompt)))
-        if (url.startsWith("http://") && !isLocal(URL(url).host)) throw IOException("Use an https address for a server on the internet")
+        if (url.startsWith("http://") && !isLocal(URL(url).host)) throw IOException(tr("Use an https address for a server on the internet"))
         val text = try {
             Net.post(url, if (key.isEmpty()) emptyMap() else mapOf("Authorization" to "Bearer $key"), body.toString())
         } catch (e: HttpProblem) {
-            throw IOException(explain(e, "The AI server"))
+            throw IOException(explain(e, tr("The AI server")))
         }
         return JSONObject(text).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content")
             .replace(Regex("(?s)<think>.*?</think>"), "").trim()
@@ -170,10 +170,10 @@ object Ask {
             JSONObject(e.body).let { it.optJSONObject("error")?.optString("message") ?: it.optString("error") }
         } catch (_: org.json.JSONException) { "" }
         return when (e.code) {
-            401, 403 -> "$who didn't accept the key"
-            429 -> "$who is limiting requests. Try again in a minute."
-            529, 503 -> "$who is busy. Try again in a minute."
-            else -> "$who answered with error ${e.code}" + if (said.isNotBlank()) ": $said" else ""
+            401, 403 -> tr("{0} didn't accept the key", who)
+            429 -> tr("{0} is limiting requests. Try again in a minute.", who)
+            529, 503 -> tr("{0} is busy. Try again in a minute.", who)
+            else -> tr("{0} answered with error {1}", who, e.code) + if (said.isNotBlank()) ": $said" else ""
         }
     }
 }

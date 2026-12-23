@@ -44,7 +44,7 @@ object Manuals {
 
     /** Blocks until the manual is saved. [progress] gets a 0..1 fraction, and throws to stop. */
     fun download(hit: ManualHit, gameId: String, progress: (Float) -> Unit): Guide {
-        val (name, size) = pick(Net.get("$SITE/metadata/${hit.id}")) ?: throw IOException("This one has no file to read")
+        val (name, size) = pick(Net.get("$SITE/metadata/${hit.id}")) ?: throw IOException(tr("This one has no file to read"))
         val id = Library.newId()
         val dir = Library.guideDir(id)
         try {

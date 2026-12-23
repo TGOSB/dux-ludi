@@ -18,7 +18,7 @@ object Importer {
         val dir = Library.guideDir(id)
         val raw = File(dir, "import")
         try {
-            val input = context.contentResolver.openInputStream(uri) ?: throw IOException("Could not open $name")
+            val input = context.contentResolver.openInputStream(uri) ?: throw IOException(tr("Could not open {0}", name))
             input.use { i -> raw.outputStream().use { i.copyTo(it) } }
             return fromFile(raw, name, context.contentResolver.getType(uri), id, gameId)
         } catch (e: Exception) {
@@ -47,11 +47,11 @@ object Importer {
             extension in setOf("html", "htm", "xhtml") || mime == "text/html" ||
                 text.startsWith("<!doctype html") || text.startsWith("<html") -> Kind.HTML to "index.html"
             head.any { it == 0.toByte() } && !(head.size > 1 && head[0] in listOf<Byte>(-1, -2)) ->
-                throw IOException("$name is not a kind of file Dux Ludi can read")
+                throw IOException(tr("{0} is not a kind of file Dux Ludi can read", name))
             else -> Kind.TEXT to "guide.txt"
         }
         val target = File(raw.parentFile, file)
-        if (!raw.renameTo(target)) throw IOException("Could not save $name")
+        if (!raw.renameTo(target)) throw IOException(tr("Could not save {0}", name))
         return Guide(id, gameId, title, kind, file, source)
     }
 

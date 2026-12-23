@@ -146,16 +146,16 @@ fun CoverScreen(app: MainActivity, gameId: String) {
             if (wrong == null) {
                 file.inputStream().use { Library.setCover(game, it) }
                 app.back()
-            } else app.say(if (wrong.endsWith("404")) "There is no picture for that version. Try another." else wrong)
+            } else app.say(if (wrong.endsWith("404")) tr("There is no picture for that version. Try another.") else wrong)
             file.delete()
             busy = false
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Header("Find a cover", { app.back() }) { if (system != null) TextButton({ system = null }) { Text("Change system") } }
+        Header(tr("Find a cover"), { app.back() }) { if (system != null) TextButton({ system = null }) { Text(tr("Change system")) } }
         val s = system
         if (s == null) {
-            Text("Which system is ${game.name} for?", Modifier.padding(16.dp, 4.dp), color = quiet)
+            Text(tr("Which system is {0} for?", game.name), Modifier.padding(16.dp, 4.dp), color = quiet)
             LazyColumn {
                 items(Covers.SYSTEMS.keys.toList()) { name ->
                     Text(Covers.label(name), Modifier.fillMaxWidth().clickable {
@@ -171,12 +171,12 @@ fun CoverScreen(app: MainActivity, gameId: String) {
         val boxArt = game.retroId?.let { Retro.progress[it]?.boxArt }.orEmpty()
         when {
             problem != null -> PanelNote(problem!!)
-            covers == null -> PanelNote("Getting the list of games…")
-            covers.isEmpty() && boxArt.isEmpty() -> PanelNote("No games with those words. Try fewer, or change the system.")
+            covers == null -> PanelNote(tr("Getting the list of games…"))
+            covers.isEmpty() && boxArt.isEmpty() -> PanelNote(tr("No games with those words. Try fewer, or change the system."))
             else -> LazyVerticalGrid(
                 GridCells.Adaptive(118.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (boxArt.isNotEmpty()) item { CoverChoice("From RetroAchievements", boxArt) { use(boxArt) } }
+                if (boxArt.isNotEmpty()) item { CoverChoice(tr("From RetroAchievements"), boxArt) { use(boxArt) } }
                 items(covers, key = { it }) { name -> Covers.address(s, name).let { CoverChoice(name, it) { use(it) } } }
             }
         }

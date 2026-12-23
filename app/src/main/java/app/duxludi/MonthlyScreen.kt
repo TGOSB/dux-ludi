@@ -51,7 +51,7 @@ fun MonthlyScreen(app: MainActivity) {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = request.url.scheme != "https" && request.url.scheme != "http"
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                    app.say("The web page stopped responding")
+                    app.say(tr("The web page stopped responding"))
                     app.back()
                     return true
                 }
@@ -65,14 +65,14 @@ fun MonthlyScreen(app: MainActivity) {
     DisposableEffect(Unit) { onDispose { web.destroy() } }
     BackHandler { if (web.canGoBack()) web.goBack() else app.back() }
     Column(Modifier.fillMaxSize()) {
-        Header("Game of the Month", { app.back() })
+        Header(tr("Game of the Month"), { app.back() })
         AndroidView({ web }, Modifier.weight(1f).fillMaxWidth())
         Row(Modifier.fillMaxWidth().raised().padding(12.dp, 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Open this month's post, then add its game.", Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button({ naming = true }) { Text("Add game") }
+            Text(tr("Open this month's post, then add its game."), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button({ naming = true }) { Text(tr("Add game")) }
         }
     }
-    if (naming) NameDialog("Add a game", "Game name", Monthly.game(title), { naming = false }, action = "Add") { name ->
+    if (naming) NameDialog(tr("Add a game"), tr("Game name"), Monthly.game(title), { naming = false }, action = tr("Add")) { name ->
         app.back()
         app.go(Place.OfGame((Library.games.firstOrNull { Detect.key(it.name) == Detect.key(name) } ?: Library.addGame(name)).id))
     }

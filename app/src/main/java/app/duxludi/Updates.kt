@@ -60,7 +60,7 @@ object Updates {
             }
             if (digest.digest().joinToString("") { "%02x".format(it) } != release.sha256) {
                 file.delete()
-                throw IOException("The download was damaged. Try again.")
+                throw IOException(tr("The download was damaged. Try again."))
             }
         }
         return file
@@ -75,7 +75,7 @@ object Updates {
                 when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
                     PackageInstaller.STATUS_PENDING_USER_ACTION -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_INTENT, Intent::class.java)?.let(app::startActivity)
                     PackageInstaller.STATUS_SUCCESS, PackageInstaller.STATUS_FAILURE_ABORTED -> done.complete(null)
-                    else -> done.complete(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Android refused the update")
+                    else -> done.complete(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: tr("Android refused the update"))
                 }
             }
         }

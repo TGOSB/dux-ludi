@@ -55,7 +55,7 @@ fun TextReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
                 TextGuide(TextGuide.decode(Library.guideFile(guide).readBytes())).also { it.reflowed }
             }
         } catch (e: IOException) {
-            state.error = "This guide's file could not be read."
+            state.error = tr("This guide's file could not be read.")
         }
     }
     val loaded = text

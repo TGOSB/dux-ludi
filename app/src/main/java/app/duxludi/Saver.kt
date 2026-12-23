@@ -83,7 +83,7 @@ object Saver {
     fun append(guide: Guide, page: Capture, agent: String): Int {
         val file = Library.guideFile(guide)
         if (guide.kind == Kind.TEXT) {
-            if (page.kind != "text") throw IOException("this page isn't plain text like the rest of the guide")
+            if (page.kind != "text") throw IOException(tr("this page isn't plain text like the rest of the guide"))
             file.appendText("\n\n" + page.body)
             return 0
         }
@@ -144,7 +144,7 @@ object Saver {
 
     /** Fetches a file with the browser's own cookies. Returns its type. */
     fun download(address: String, to: File, agent: String, referer: String?): String? {
-        if (!address.startsWith("http")) throw IOException("Unsupported address")
+        if (!address.startsWith("http")) throw IOException(tr("Unsupported address"))
         val c = URL(address).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 15_000
@@ -152,7 +152,7 @@ object Saver {
             c.setRequestProperty("User-Agent", agent)
             CookieManager.getInstance().getCookie(address)?.let { c.setRequestProperty("Cookie", it) }
             referer?.let { c.setRequestProperty("Referer", it) }
-            if (c.responseCode !in 200..299) throw IOException("The site answered with error ${c.responseCode}")
+            if (c.responseCode !in 200..299) throw IOException(tr("The site answered with error {0}", c.responseCode))
             c.inputStream.use { i -> to.outputStream().use { i.copyTo(it) } }
             return c.contentType?.substringBefore(';')
         } finally {

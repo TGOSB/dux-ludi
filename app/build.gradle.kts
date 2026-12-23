@@ -18,8 +18,8 @@ android {
         applicationId = "app.duxludi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.4.0"
+        versionCode = 6
+        versionName = "0.5.0"
         // Every two-screen handheld is arm64. Add x86_64 with -Pemulator to test in an emulator.
         ndk { abiFilters += if (project.hasProperty("emulator")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
     }

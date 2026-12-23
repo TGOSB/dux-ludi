@@ -113,7 +113,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                 // Without this, a crash or an out-of-memory kill in the web view takes the whole app down.
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     job?.cancel()
-                    app.say("The web page stopped responding")
+                    app.say(tr("The web page stopped responding"))
                     app.back()
                     return true
                 }
@@ -160,36 +160,36 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
             try {
                 for ((n, url) in all.withIndex()) {
                     if (all.size > 1) {
-                        saving = "Reading page ${n + 1} of ${all.size}"
+                        saving = tr("Reading page {0} of {1}", n + 1, all.size)
                         if (GuideAddress.clean(web.url ?: "") != url) {
                             if (n > 0) delay(1200) // Go easy on the site.
                             finished[0] = CompletableDeferred()
                             web.loadUrl(url)
-                            if (withTimeoutOrNull(45_000) { finished[0]?.await() } == null) { stopped = "Page ${n + 1} took too long to load."; break }
+                            if (withTimeoutOrNull(45_000) { finished[0]?.await() } == null) { stopped = tr("Page {0} took too long to load.", n + 1); break }
                             delay(400)
                         }
-                    } else saving = "Saving"
+                    } else saving = tr("Saving")
                     val page = capture()
                     if (page.kind == "file") {
                         saveFile(app, page.url, Uri.parse(page.url).lastPathSegment ?: "file", agent, gameId) { saving = it }
                         return@launch
                     }
-                    if (page.body.length < 40) { stopped = "Page ${n + 1} was empty or blocked by the site."; break }
+                    if (page.body.length < 40) { stopped = tr("Page {0} was empty or blocked by the site.", n + 1); break }
                     pages += page
                 }
-                if (pages.isEmpty()) { app.say(stopped ?: "There was nothing to save on this page"); return@launch }
-                saving = "Downloading pictures"
+                if (pages.isEmpty()) { app.say(stopped ?: tr("There was nothing to save on this page")); return@launch }
+                saving = tr("Downloading pictures")
                 val (guide, missed) = withContext(Dispatchers.IO) { Saver.save(pages, gameId, agent) }
                 Library.add(guide)
                 latest = guide.id
                 app.say(listOfNotNull(
-                    if (stopped == null) "Saved \"${guide.title}\"" else "$stopped Saved the first ${pages.size} pages.",
-                    if (missed > 0) "$missed pictures could not be downloaded." else null,
+                    if (stopped == null) tr("Saved \"{0}\"", guide.title) else tr("{0} Saved the first {1} pages.", stopped, pages.size),
+                    if (missed > 0) tr("{0} pictures could not be downloaded.", missed) else null,
                 ).joinToString(" "))
             } catch (e: IOException) {
-                app.say("The guide could not be saved: ${e.message}")
+                app.say(tr("The guide could not be saved: {0}", e.message))
             } catch (e: org.json.JSONException) {
-                app.say("This page could not be read")
+                app.say(tr("This page could not be read"))
             } finally {
                 saving = null
                 job = null
@@ -199,15 +199,15 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
 
     fun addPage(to: Guide) {
         job = scope.launch {
-            saving = "Adding this page"
+            saving = tr("Adding this page")
             try {
                 val page = capture()
                 val missed = withContext(Dispatchers.IO) { Saver.append(to, page, web.settings.userAgentString) }
-                app.say("Added to \"${to.title}\"." + if (missed > 0) " $missed pictures could not be downloaded." else "")
+                app.say(tr("Added to \"{0}\".", to.title) + if (missed > 0) " " + tr("{0} pictures could not be downloaded.", missed) else "")
             } catch (e: IOException) {
-                app.say("The page could not be added: ${e.message}")
+                app.say(tr("The page could not be added: {0}", e.message))
             } catch (e: org.json.JSONException) {
-                app.say("This page could not be read")
+                app.say(tr("This page could not be read"))
             } finally {
                 saving = null
                 job = null
@@ -226,10 +226,10 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
 
     Column(Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Tool(Icons.Back, "Back") { app.onBackPressedDispatcher.onBackPressed() }
+            Tool(Icons.Back, tr("Back")) { app.onBackPressedDispatcher.onBackPressed() }
             var typed by remember(address) { mutableStateOf(address) }
             OutlinedTextField(
-                typed, { typed = it }, Modifier.weight(1f).padding(vertical = 2.dp), singleLine = true, placeholder = { Text("Address or search") },
+                typed, { typed = it }, Modifier.weight(1f).padding(vertical = 2.dp), singleLine = true, placeholder = { Text(tr("Address or search")) },
                 textStyle = MaterialTheme.typography.bodyMedium,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
@@ -241,7 +241,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                     })
                 }),
             )
-            Tool(Icons.Close, "Leave the web") { job?.cancel(); app.back() }
+            Tool(Icons.Close, tr("Leave the web")) { job?.cancel(); app.back() }
         }
         if (loading < 100 && started) Box(Modifier.fillMaxWidth(loading / 100f).background(MaterialTheme.colorScheme.primary).padding(top = 2.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -254,7 +254,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                     memory.getString(gameId, null)?.let { last ->
                         item {
                             Column(Modifier.fillMaxWidth().clickable { open(last) }.padding(20.dp, 11.dp)) {
-                                Text("Where you left off", fontSize = 17.sp, color = MaterialTheme.colorScheme.primary)
+                                Text(tr("Where you left off"), fontSize = 17.sp, color = MaterialTheme.colorScheme.primary)
                                 Text(last.substringAfter("://").removePrefix("www."), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -262,7 +262,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                     items(SITES) { site ->
                         Column(Modifier.fillMaxWidth().clickable { open(site.search(Uri.encode(game.name))) }.padding(20.dp, 11.dp)) {
                             Text(site.name, fontSize = 17.sp)
-                            Text(site.about, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                            Text(tr(site.about), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         }
                     }
                 }
@@ -271,24 +271,24 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
         if (started) Row(
             Modifier.fillMaxWidth().raised().padding(12.dp, 2.dp), verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(saving ?: "Save to ${game.name}", Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(saving ?: tr("Save to {0}", game.name), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (saving != null) {
-                TextButton({ job?.cancel() }) { Text("Stop") }
+                TextButton({ job?.cancel() }) { Text(tr("Stop")) }
             } else {
-                Tool(Icons.Link, "Save as a link") {
+                Tool(Icons.Link, tr("Save as a link")) {
                     Library.addLink(gameId, web.title?.ifBlank { null } ?: address, web.url ?: address)
-                    app.say("Link saved to ${game.name}")
+                    app.say(tr("Link saved to {0}", game.name))
                 }
-                latest?.let(Library::guide)?.let { g -> if (web.url != g.source) TextButton({ addPage(g) }) { Text("Add to last") } }
-                if (parts.size > 1) TextButton({ save(parts.take(200)) }) { Text("All ${parts.size.coerceAtMost(200)} pages") }
-                Button({ save(listOf(GuideAddress.clean(web.url ?: address))) }) { Text("This page") }
+                latest?.let(Library::guide)?.let { g -> if (web.url != g.source) TextButton({ addPage(g) }) { Text(tr("Add to last")) } }
+                if (parts.size > 1) TextButton({ save(parts.take(200)) }) { Text(tr("All {0} pages", parts.size.coerceAtMost(200))) }
+                Button({ save(listOf(GuideAddress.clean(web.url ?: address))) }) { Text(tr("This page")) }
             }
         }
     }
 }
 
 private suspend fun saveFile(app: MainActivity, url: String, name: String, agent: String, gameId: String, status: (String?) -> Unit) {
-    status("Downloading $name")
+    status(tr("Downloading {0}", name))
     val id = Library.newId()
     try {
         val guide = withContext(Dispatchers.IO) {
@@ -297,10 +297,10 @@ private suspend fun saveFile(app: MainActivity, url: String, name: String, agent
             Importer.fromFile(raw, Uri.decode(name), type, id, gameId, url)
         }
         Library.add(guide)
-        app.say("Saved \"${guide.title}\"")
+        app.say(tr("Saved \"{0}\"", guide.title))
     } catch (e: IOException) {
         withContext(Dispatchers.IO) { Library.guideDir(id).deleteRecursively() }
-        app.say("$name could not be downloaded: ${e.message}")
+        app.say(tr("{0} could not be downloaded: {1}", name, e.message))
     } finally {
         status(null)
     }

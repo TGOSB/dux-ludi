@@ -55,7 +55,7 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (request.url.host == HOST) return false
-                    app.say("That link goes to the web and isn't saved in this guide")
+                    app.say(tr("That link goes to the web and isn't saved in this guide"))
                     return true
                 }
 
@@ -65,7 +65,7 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     ready = false
                     gone = true
-                    state.error = "This page stopped responding. Go back and open the guide again."
+                    state.error = tr("This page stopped responding. Go back and open the guide again.")
                     return true
                 }
             }

@@ -230,19 +230,19 @@ private fun ReaderBar(app: MainActivity, guide: Guide, state: ReaderState) {
         if (state.markup.on) return@Column MarkBar(app, guide.id, state.markup)
         if (state.panel == ReaderState.Panel.Search) return@Column SearchBar(app, state)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.SpaceBetween) {
-            Tool(Icons.Back, "Leave guide") { app.back() }
-            Tool(Icons.Previous, "Previous section", enabled = state.contents.isNotEmpty()) { state.section(-1) }
-            Tool(Icons.Contents, "Contents") { state.toggleContents() }
-            Tool(Icons.Next, "Next section", enabled = state.contents.isNotEmpty()) { state.section(1) }
+            Tool(Icons.Back, tr("Leave guide")) { app.back() }
+            Tool(Icons.Previous, tr("Previous section"), enabled = state.contents.isNotEmpty()) { state.section(-1) }
+            Tool(Icons.Contents, tr("Contents")) { state.toggleContents() }
+            Tool(Icons.Next, tr("Next section"), enabled = state.contents.isNotEmpty()) { state.section(1) }
             if (guide.kind == Kind.TEXT || guide.kind == Kind.HTML) {
-                Tool(Icons.Search, "Search") { state.panel = ReaderState.Panel.Search }
-                Tool(Icons.Ask, "Ask about this guide") { state.toggle(ReaderState.Panel.Ask) }
+                Tool(Icons.Search, tr("Search")) { state.panel = ReaderState.Panel.Search }
+                Tool(Icons.Ask, tr("Ask about this guide")) { state.toggle(ReaderState.Panel.Ask) }
             } else {
-                Tool(Icons.Pen, "Draw and label") { state.panel = ReaderState.Panel.None; state.markup.on = true }
+                Tool(Icons.Pen, tr("Draw and label")) { state.panel = ReaderState.Panel.None; state.markup.on = true }
             }
-            Tool(Icons.Bookmark, "Bookmarks") { state.toggle(ReaderState.Panel.Bookmarks) }
-            Tool(Icons.Tune, "Reading settings") { state.toggle(ReaderState.Panel.Display) }
-            if (Screens.other(app) != null) Tool(Icons.Swap, "Move to the other screen") { app.swapScreens() }
+            Tool(Icons.Bookmark, tr("Bookmarks")) { state.toggle(ReaderState.Panel.Bookmarks) }
+            Tool(Icons.Tune, tr("Reading settings")) { state.toggle(ReaderState.Panel.Display) }
+            if (Screens.other(app) != null) Tool(Icons.Swap, tr("Move to the other screen")) { app.swapScreens() }
         }
     }
 }
@@ -271,7 +271,7 @@ private fun SearchBar(app: MainActivity, state: ReaderState) {
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Tool(Icons.Close, "Close search") { state.panel = ReaderState.Panel.None }
+        Tool(Icons.Close, tr("Close search")) { state.panel = ReaderState.Panel.None }
         BasicTextField(
             query, { query = it },
             Modifier.weight(1f).padding(horizontal = 4.dp).focusRequester(focus).onFocusChanged { if (it.isFocused) app.typing = true },
@@ -282,15 +282,15 @@ private fun SearchBar(app: MainActivity, state: ReaderState) {
                 app.typing = false // Closes the keyboard and stops this window taking the controller.
             }),
             decorationBox = { field ->
-                if (query.isEmpty()) Text("Search this guide", color = colors.onSurfaceVariant, fontSize = 17.sp)
+                if (query.isEmpty()) Text(tr("Search this guide"), color = colors.onSurfaceVariant, fontSize = 17.sp)
                 field()
             },
         )
         if (!app.typing) {
-            Text(if (state.matches == 0) "No matches" else "${state.match + 1} of ${state.matches}", color = colors.onSurfaceVariant)
-            Tool(Icons.Previous, "Previous match", enabled = state.matches > 0) { state.nextMatch(-1) }
-            Tool(Icons.Next, "Next match", enabled = state.matches > 0) { state.nextMatch(1) }
-            Tool(Icons.Search, "Change search") { app.typing = true }
+            Text(if (state.matches == 0) tr("No matches") else tr("{0} of {1}", state.match + 1, state.matches), color = colors.onSurfaceVariant)
+            Tool(Icons.Previous, tr("Previous match"), enabled = state.matches > 0) { state.nextMatch(-1) }
+            Tool(Icons.Next, tr("Next match"), enabled = state.matches > 0) { state.nextMatch(1) }
+            Tool(Icons.Search, tr("Change search")) { app.typing = true }
         }
     }
 }
@@ -311,11 +311,11 @@ private fun Panel(state: ReaderState, guide: Guide, app: MainActivity, modifier:
 
 @Composable
 private fun ContentsPanel(state: ReaderState) {
-    if (state.contents.isEmpty() && state.trail.isEmpty()) return PanelNote("No sections were found in this guide.")
+    if (state.contents.isEmpty() && state.trail.isEmpty()) return PanelNote(tr("No sections were found in this guide."))
     val list = rememberLazyListState((state.current - 2).coerceAtLeast(0))
     LazyColumn(state = list) {
         if (state.trail.isNotEmpty()) item {
-            TextButton({ state.retrace(); state.panel = ReaderState.Panel.None }, Modifier.padding(horizontal = 4.dp)) { Text("Back to where you were") }
+            TextButton({ state.retrace(); state.panel = ReaderState.Panel.None }, Modifier.padding(horizontal = 4.dp)) { Text(tr("Back to where you were")) }
         }
         itemsIndexed(state.contents) { i, entry ->
             val here = i == state.current
@@ -333,9 +333,9 @@ private fun ContentsPanel(state: ReaderState) {
 @Composable
 private fun BookmarksPanel(state: ReaderState, guide: Guide) = Column(Modifier.verticalScroll(rememberScrollState())) {
     TextButton({ Library.update(guide.copy(bookmarks = (guide.bookmarks + state.position).distinct().sorted())) }, Modifier.padding(horizontal = 4.dp)) {
-        Text("Bookmark this spot")
+        Text(tr("Bookmark this spot"))
     }
-    if (guide.bookmarks.isEmpty()) PanelNote("Bookmarks you add show up here.")
+    if (guide.bookmarks.isEmpty()) PanelNote(tr("Bookmarks you add show up here."))
     guide.bookmarks.forEach { mark ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -343,7 +343,7 @@ private fun BookmarksPanel(state: ReaderState, guide: Guide) = Column(Modifier.v
                 Modifier.weight(1f).clickable { state.jump(mark); state.panel = ReaderState.Panel.None }.padding(16.dp, 12.dp),
                 fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
-            Tool(Icons.Close, "Delete bookmark") { Library.update(guide.copy(bookmarks = guide.bookmarks - mark)) }
+            Tool(Icons.Close, tr("Delete bookmark")) { Library.update(guide.copy(bookmarks = guide.bookmarks - mark)) }
         }
     }
 }
@@ -351,9 +351,9 @@ private fun BookmarksPanel(state: ReaderState, guide: Guide) = Column(Modifier.v
 private fun describe(guide: Guide, state: ReaderState, mark: Float): String {
     val section = state.contents.lastOrNull { it.position <= mark + 0.0005f }?.title
     val place = when (guide.kind) {
-        Kind.TEXT -> "line ${mark.toInt() + 1}"
+        Kind.TEXT -> tr("line {0}", mark.toInt() + 1)
         Kind.HTML -> "${(mark * 100).toInt()}%"
-        else -> "page ${mark.toInt() + 1}"
+        else -> tr("page {0}", mark.toInt() + 1)
     }
     return if (section != null && guide.kind != Kind.PDF && guide.kind != Kind.COMIC) "$section, $place" else place.replaceFirstChar { it.uppercase() }
 }
@@ -363,12 +363,12 @@ private fun DisplayPanel(state: ReaderState, guide: Guide, app: MainActivity) = 
     val s = Library.settings
     val readable = guide.kind == Kind.TEXT || guide.kind == Kind.HTML
     if (guide.kind == Kind.TEXT) {
-        Choices(listOf("Fit to screen", "Original layout"), if (guide.reflow) 0 else 1) { Library.update(guide.copy(reflow = it == 0)) }
+        Choices(listOf(tr("Fit to screen"), tr("Original layout")), if (guide.reflow) 0 else 1) { Library.update(guide.copy(reflow = it == 0)) }
     }
     if (readable) {
         val size = guide.textSize ?: s.textSize
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Text size", Modifier.weight(1f))
+            Text(tr("Text size"), Modifier.weight(1f))
             TextButton({ Library.update(guide.copy(textSize = (size - 1).coerceAtLeast(9))) }) { Text("A−", fontSize = 17.sp) }
             Text("$size")
             TextButton({ Library.update(guide.copy(textSize = (size + 1).coerceAtMost(40))) }) { Text("A+", fontSize = 21.sp) }
@@ -377,26 +377,26 @@ private fun DisplayPanel(state: ReaderState, guide: Guide, app: MainActivity) = 
         Choices(FONTS.keys.toList(), FONTS.keys.indexOf(font)) { Library.update(guide.copy(font = FONTS.keys.elementAt(it))) }
         TranslateSetting(guide)
     } else {
-        Text("Pinch to zoom.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Toggle("Dark pages", "Turns white pages black. Pictures look like negatives.", guide.darkPages) { Library.update(guide.copy(darkPages = it)) }
+        Text(tr("Pinch to zoom."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Toggle(tr("Dark pages"), tr("Turns white pages black. Pictures look like negatives."), guide.darkPages) { Library.update(guide.copy(darkPages = it)) }
     }
     ThemePicker(Modifier.padding(vertical = 6.dp))
     if (Screens.other(app) != null) {
-        Toggle("Leave the controller with the game", "Turn off to page through the guide with L1 and R1", s.handsOff) { Library.update(s.copy(handsOff = it)) }
+        Toggle(tr("Leave the controller with the game"), tr("Turn off to page through the guide with L1 and R1"), s.handsOff) { Library.update(s.copy(handsOff = it)) }
     }
     if (Screens.other(app) == null || !s.handsOff) StickSpeed()
     Row {
-        TextButton({ state.panel = ReaderState.Panel.Tasks }) { Text("Checklist") }
-        TextButton({ app.go(Place.Achievements(guide.gameId)) }) { Text("Achievements") }
-        if (Screens.other(app) != null) TextButton({ app.openOnOtherScreen(guide.id) }) { Text("Show on both screens") }
-        else TextButton({ app.openAnother(guide.id) }) { Text("Open in another window") }
+        TextButton({ state.panel = ReaderState.Panel.Tasks }) { Text(tr("Checklist")) }
+        TextButton({ app.go(Place.Achievements(guide.gameId)) }) { Text(tr("Achievements")) }
+        if (Screens.other(app) != null) TextButton({ app.openOnOtherScreen(guide.id) }) { Text(tr("Show on both screens")) }
+        else TextButton({ app.openAnother(guide.id) }) { Text(tr("Open in another window")) }
     }
 }
 
 @Composable
 fun StickSpeed() {
-    Text("Scrolling with the stick", Modifier.padding(top = 6.dp))
-    Choices(listOf("Slow", "Normal", "Fast"), Library.settings.stick) { Library.update(Library.settings.copy(stick = it)) }
+    Text(tr("Scrolling with the stick"), Modifier.padding(top = 6.dp))
+    Choices(listOf(tr("Slow"), tr("Normal"), tr("Fast")), Library.settings.stick) { Library.update(Library.settings.copy(stick = it)) }
 }
 
 /** A picture at its own size. Pinch or double tap to zoom, tap to close. */
@@ -426,17 +426,18 @@ private fun FullPicture(file: java.io.File, onClose: () -> Unit) {
 private fun TranslateSetting(guide: Guide) {
     var choosing by remember { mutableStateOf(false) }
     val to = guide.translateTo ?: Library.settings.translateTo ?: Interpreter.home()
-    val name = java.util.Locale.forLanguageTag(to).displayLanguage
+    val name = Lang.nameOf(to)
     fun set(code: String?) = Library.update(guide.copy(translateTo = code, reflow = if (code != null) true else guide.reflow))
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Toggle("Translate to $name", "Works on this device. Tables and maps stay as they are.", guide.translateTo != null) { set(if (it) to else null) } }
-        TextButton({ choosing = true }) { Text("Language") }
+        Box(Modifier.weight(1f)) { Toggle(tr("Translate to {0}", name), tr("Works on this device. Tables and maps stay as they are."), guide.translateTo != null) { set(if (it) to else null) } }
+        TextButton({ choosing = true }) { Text(tr("Language")) }
     }
     if (choosing) AlertDialog(
-        { choosing = false }, modifier = Modifier.dialogEdge(), title = { Text("Translate to") },
+        { choosing = false }, modifier = Modifier.dialogEdge(), title = { Text(tr("Translate to")) },
         text = {
+            val languages = remember { Interpreter.languages }
             LazyColumn {
-                items(Interpreter.languages) { (code, label) ->
+                items(languages) { (code, label) ->
                     Text(label, Modifier.fillMaxWidth().clickable {
                         choosing = false
                         Library.update(Library.settings.copy(translateTo = code))
@@ -445,14 +446,14 @@ private fun TranslateSetting(guide: Guide) {
                 }
             }
         },
-        confirmButton = { TextButton({ choosing = false }) { Text("Cancel") } },
+        confirmButton = { TextButton({ choosing = false }) { Text(tr("Cancel")) } },
     )
 }
 
 @Composable
 private fun TasksPanel(gameId: String) {
     val items = Library.checklist(gameId)
-    if (items.isEmpty()) return PanelNote("This game's checklist is empty. Add to it from the game's page.")
+    if (items.isEmpty()) return PanelNote(tr("This game's checklist is empty. Add to it from the game's page."))
     LazyColumn { itemsIndexed(items) { i, item -> CheckRow(gameId, items, i, item) } }
 }
 

@@ -55,8 +55,8 @@ fun AchievementsScreen(app: MainActivity, gameId: String) {
     val game = Library.game(gameId) ?: return
     var connected by remember { mutableStateOf(Retro.connected(app)) }
     Column(Modifier.fillMaxSize()) {
-        Header("Achievements", { app.back() }) {
-            if (connected && game.retroId != null) TextButton({ Library.update(game.copy(retroId = null, retroAsk = true)) }) { Text("Wrong game?") }
+        Header(tr("Achievements"), { app.back() }) {
+            if (connected && game.retroId != null) TextButton({ Library.update(game.copy(retroId = null, retroAsk = true)) }) { Text(tr("Wrong game?")) }
         }
         when {
             !connected -> ConnectRetro(app) { connected = true }
@@ -83,16 +83,16 @@ private fun ConnectRetro(app: MainActivity, onDone: () -> Unit) {
         }
     }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("See what you've earned on RetroAchievements beside your guides. The key only reads your progress, and it stays on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("RetroAchievements user name") }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
+        Text(tr("See what you've earned on RetroAchievements beside your guides. The key only reads your progress, and it stays on this device."), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text(tr("RetroAchievements user name")) }, singleLine = true, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next))
         OutlinedTextField(
-            key, { key = it }, Modifier.fillMaxWidth(), label = { Text("Web API key") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            key, { key = it }, Modifier.fillMaxWidth(), label = { Text(tr("Web API key")) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { connect() }),
         )
         problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button({ connect() }, enabled = !busy && name.isNotBlank() && key.isNotBlank()) { Text(if (busy) "Checking…" else "Connect") }
-            TextButton({ app.browse("https://retroachievements.org/controlpanel.php") }) { Text("Get my key") }
+            Button({ connect() }, enabled = !busy && name.isNotBlank() && key.isNotBlank()) { Text(if (busy) tr("Checking…") else tr("Connect")) }
+            TextButton({ app.browse("https://retroachievements.org/controlpanel.php") }) { Text(tr("Get my key")) }
         }
     }
 }
@@ -100,7 +100,7 @@ private fun ConnectRetro(app: MainActivity, onDone: () -> Unit) {
 fun MainActivity.browse(url: String) = try {
     startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 } catch (e: ActivityNotFoundException) {
-    say("No web browser is installed")
+    say(tr("No web browser is installed"))
 }
 
 /** Runs [work] and returns what went wrong, in words for the person, or null. */
@@ -108,13 +108,13 @@ suspend fun tryOnline(work: suspend () -> Unit): String? = try {
     work()
     null
 } catch (e: java.net.UnknownHostException) {
-    "You're offline"
+    tr("You're offline")
 } catch (e: java.net.SocketTimeoutException) {
-    "The server took too long to answer"
+    tr("The server took too long to answer")
 } catch (e: IOException) {
-    e.message ?: "The connection failed"
+    e.message ?: tr("The connection failed")
 } catch (e: JSONException) {
-    "The server's answer made no sense"
+    tr("The server's answer made no sense")
 }
 
 @Composable
@@ -128,16 +128,16 @@ private fun PickRetroGame(game: Game) {
         loading = false
         if (!game.retroAsk) Retro.match(game, Retro.played)?.let { Library.update(game.copy(retroId = it.id)) }
     }
-    if (loading) return PanelNote("Looking up ${game.name}…")
+    if (loading) return PanelNote(tr("Looking up {0}…", game.name))
     problem?.let { return PanelNote(it) }
-    Text("Which game is ${game.name}? If it's missing, start it once with RetroAchievements on.", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), placeholder = { Text("Search the games you've played") }, singleLine = true)
+    Text(tr("Which game is {0}? If it's missing, start it once with RetroAchievements on.", game.name), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    OutlinedTextField(find, { find = it }, Modifier.fillMaxWidth().padding(16.dp, 8.dp), placeholder = { Text(tr("Search the games you've played")) }, singleLine = true)
     val words = find.lowercase().split(' ').filter { it.isNotBlank() }
     LazyColumn {
         items(Retro.played.filter { p -> words.all { it in p.title.lowercase() || it in p.console.lowercase() } }, key = { it.id }) { p ->
             Column(Modifier.fillMaxWidth().clickable { Library.update(game.copy(retroId = p.id, retroAsk = false)) }.padding(16.dp, 10.dp)) {
                 Text(p.title)
-                Text("${p.console}, ${p.earned} of ${p.total}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                Text(tr("{0}, {1} of {2}", p.console, p.earned, p.total), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
         }
     }
@@ -156,21 +156,21 @@ private fun AchievementList(app: MainActivity, id: Int) {
             }
         }
     }
-    val progress = Retro.progress[id] ?: return PanelNote(problem ?: "Loading…")
+    val progress = Retro.progress[id] ?: return PanelNote(problem ?: tr("Loading…"))
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val list = progress.achievements
     val points = list.filter { it.earned }.sumOf { it.points }
     LazyColumn(contentPadding = PaddingValues(16.dp, 0.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             Text(progress.title, fontSize = 17.sp)
-            Text("${progress.console}, ${progress.earned} of ${list.size}, $points of ${list.sumOf { it.points }} points", color = quiet, fontSize = 14.sp)
+            Text(tr("{0}, {1} of {2}, {3} of {4} points", progress.console, progress.earned, list.size, points, list.sumOf { it.points }), color = quiet, fontSize = 14.sp)
             LinearProgressIndicator(
                 { if (list.isEmpty()) 0f else progress.earned.toFloat() / list.size }, Modifier.fillMaxWidth().padding(vertical = 8.dp).height(4.dp),
                 trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), drawStopIndicator = {},
             )
-            problem?.let { Text("$it. Showing the last saved progress.", color = quiet, fontSize = 13.sp) }
-            Choices(listOf("To do", "Missable", "Story", "Beats the game", "Earned", "All"), shown) { shown = it }
-            Choices(listOf("Game order", "Most earned first", "Most points first"), order) { order = it }
+            problem?.let { Text(tr("{0}. Showing the last saved progress.", it), color = quiet, fontSize = 13.sp) }
+            Choices(listOf(tr("To do"), tr("Missable"), tr("Story"), tr("Beats the game"), tr("Earned"), tr("All")), shown) { shown = it }
+            Choices(listOf(tr("Game order"), tr("Most earned first"), tr("Most points first")), order) { order = it }
         }
         val visible = list.filter {
             when (shown) {
@@ -183,7 +183,7 @@ private fun AchievementList(app: MainActivity, id: Int) {
             }
         }.let { all -> when (order) { 1 -> all.sortedByDescending { it.winners }; 2 -> all.sortedByDescending { it.points }; else -> all } }
         if (visible.isEmpty()) item {
-            PanelNote(when { list.isEmpty() -> "This game has no achievements yet."; shown == 0 -> "All done."; shown == 1 -> "Nothing you can still miss."; shown == 2 || shown == 3 -> "RetroAchievements hasn't marked any for this game."; else -> "None yet." })
+            PanelNote(when { list.isEmpty() -> tr("This game has no achievements yet."); shown == 0 -> tr("All done."); shown == 1 -> tr("Nothing you can still miss."); shown == 2 || shown == 3 -> tr("RetroAchievements hasn't marked any for this game."); else -> tr("None yet.") })
         }
         items(visible, key = { it.id }) { a ->
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -191,7 +191,7 @@ private fun AchievementList(app: MainActivity, id: Int) {
                 Column(Modifier.weight(1f).alpha(if (a.earned && shown != 4) 0.65f else 1f)) {
                     Text(a.title)
                     Text(a.description, color = quiet, fontSize = 14.sp, lineHeight = 18.sp)
-                    val tag = when (a.type) { "missable" -> "Can be missed"; "progression" -> "Story"; "win_condition" -> "Beats the game"; else -> null }
+                    val tag = when (a.type) { "missable" -> tr("Can be missed"); "progression" -> tr("Story"); "win_condition" -> tr("Beats the game"); else -> null }
                     if (tag != null) Text(tag, color = if (a.type == "missable") MaterialTheme.colorScheme.primary else quiet, fontSize = 13.sp)
                 }
                 Text("${a.points}", color = quiet)
@@ -205,5 +205,5 @@ private fun AchievementList(app: MainActivity, id: Int) {
 fun AchievementsRow(app: MainActivity, game: Game) {
     val now = game.retroId?.let { Retro.progress[it] }
     LaunchedEffect(game.retroId) { if (game.retroId != null && Retro.connected(app)) tryOnline { Retro.load(app, game.retroId) } }
-    LinkRow("Achievements", if (now != null) "${now.earned} of ${now.achievements.size} earned" else if (Retro.connected(app)) "" else "Not connected") { app.go(Place.Achievements(game.id)) }
+    LinkRow(tr("Achievements"), if (now != null) tr("{0} of {1} earned", now.earned, now.achievements.size) else if (Retro.connected(app)) "" else tr("Not connected")) { app.go(Place.Achievements(game.id)) }
 }

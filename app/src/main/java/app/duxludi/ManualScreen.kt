@@ -72,31 +72,31 @@ fun ManualScreen(app: MainActivity, gameId: String) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Header("Find a manual", { app.back() })
+        Header(tr("Find a manual"), { app.back() })
         OutlinedTextField(
             words, { words = it }, Modifier.fillMaxWidth().padding(16.dp, 0.dp), singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus(); asked = words.trim() }),
         )
-        Text("Scans shared at the Internet Archive", Modifier.padding(16.dp, 6.dp), color = quiet, fontSize = 13.sp)
+        Text(tr("Scans shared at the Internet Archive"), Modifier.padding(16.dp, 6.dp), color = quiet, fontSize = 13.sp)
         saving?.let {
             Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Saving ${it.title}", maxLines = 1)
+                    Text(tr("Saving {0}", it.title), maxLines = 1)
                     LinearProgressIndicator({ progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp), drawStopIndicator = {})
                 }
-                TextButton({ job?.cancel() }) { Text("Cancel") }
+                TextButton({ job?.cancel() }) { Text(tr("Cancel")) }
             }
         }
         val found = hits
         when {
             problem != null -> PanelNote(problem!!)
-            found == null -> PanelNote("Searching…")
-            found.isEmpty() -> PanelNote("No manuals found. Try fewer words, or the name used in another country.")
+            found == null -> PanelNote(tr("Searching…"))
+            found.isEmpty() -> PanelNote(tr("No manuals found. Try fewer words, or the name used in another country."))
             else -> LazyColumn {
                 items(found, key = { it.id }) { hit ->
                     Column(Modifier.fillMaxWidth().clickable(enabled = saving == null) { save(hit) }.padding(16.dp, 10.dp)) {
                         Text(hit.title)
-                        Text("Up to ${(hit.bytes / 1_000_000).coerceAtLeast(1)} MB", color = quiet, fontSize = 13.sp)
+                        Text(tr("Up to {0} MB", (hit.bytes / 1_000_000).coerceAtLeast(1)), color = quiet, fontSize = 13.sp)
                     }
                 }
             }

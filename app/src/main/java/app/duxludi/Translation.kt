@@ -49,12 +49,11 @@ class Interpreter(val from: String, val to: String) {
         }
 
         /** Codes and names of every language, in order of name. */
-        val languages: List<Pair<String, String>> by lazy {
-            TranslateLanguage.getAllLanguages().map { it to Locale.forLanguageTag(it).displayLanguage }.sortedBy { it.second }
-        }
+        val languages: List<Pair<String, String>>
+            get() = TranslateLanguage.getAllLanguages().map { it to Lang.nameOf(it) }.sortedBy { it.second }
 
         /** The device's language if it can be translated to, and English if not. */
-        fun home() = TranslateLanguage.fromLanguageTag(Locale.getDefault().language) ?: TranslateLanguage.ENGLISH
+        fun home() = TranslateLanguage.fromLanguageTag(Lang.locale.language) ?: TranslateLanguage.ENGLISH
 
         /** The language [sample] is written in, or null if unclear. */
         suspend fun identify(sample: String): String? {
@@ -81,24 +80,24 @@ fun rememberInterpreter(guide: Guide, state: ReaderState, sample: String?): Inte
         if (to == null || sample == null) return@LaunchedEffect
         var made: Interpreter? = null
         try {
-            state.notice = "Getting ready to translate…"
+            state.notice = tr("Getting ready to translate…")
             Interpreter.start(context)
             val from = Interpreter.identify(sample)
             if (from == null || from == to) {
-                val why = if (from == null) "The guide's language wasn't recognized" else "This guide is already in ${Locale.forLanguageTag(to).displayLanguage}"
+                val why = if (from == null) tr("The guide's language wasn't recognized") else tr("This guide is already in {0}", Lang.nameOf(to))
                 Toast.makeText(context, why, Toast.LENGTH_LONG).show()
                 state.notice = null
                 Library.guide(guide.id)?.let { Library.update(it.copy(translateTo = null)) }
                 return@LaunchedEffect
             }
             made = Interpreter(from, to)
-            state.notice = "Downloading ${Locale.forLanguageTag(from).displayLanguage} and ${Locale.forLanguageTag(to).displayLanguage}, once…"
+            state.notice = tr("Downloading {0} and {1}, once…", Lang.nameOf(from), Lang.nameOf(to))
             made.prepare()
             state.notice = null
             ready = made
             kotlinx.coroutines.awaitCancellation()
         } catch (e: MlKitException) {
-            state.notice = "The languages could not be downloaded. Check the connection and turn translation on again."
+            state.notice = tr("The languages could not be downloaded. Check the connection and turn translation on again.")
         } finally {
             ready = null
             made?.close()

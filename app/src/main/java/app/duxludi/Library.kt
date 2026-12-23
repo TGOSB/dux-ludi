@@ -72,6 +72,8 @@ data class Settings(
     val byName: Boolean = false,
     /** How fast the stick scrolls a guide: 0 slow, 1 normal, 2 fast. */
     val stick: Int = 1,
+    /** The language of the app itself, or null for the device's. */
+    val language: String? = null,
 )
 
 /** All saved data. Every window of the app runs in one process and shares this, so both screens stay in step. */
@@ -214,7 +216,7 @@ object Library {
                 .put("keepScreenOn", it.keepScreenOn).put("handsOff", it.handsOff).put("smallScreenFirst", it.smallScreenFirst)
                 .putOpt("cocoonFolder", it.cocoonFolder).putOpt("retroArchFolder", it.retroArchFolder).put("follow", it.follow)
                 .put("detectionHint", it.detectionHint).putOpt("translateTo", it.translateTo)
-                .put("rows", it.rows).put("byName", it.byName).put("stick", it.stick)
+                .put("rows", it.rows).put("byName", it.byName).put("stick", it.stick).putOpt("language", it.language)
         })
     }
 
@@ -245,7 +247,7 @@ object Library {
                 it.optBoolean("justify", d.justify), it.optBoolean("keepScreenOn", d.keepScreenOn),
                 it.optBoolean("handsOff", d.handsOff), it.optBoolean("smallScreenFirst", d.smallScreenFirst),
                 it.text("cocoonFolder"), it.text("retroArchFolder"), it.optBoolean("follow", d.follow), it.optBoolean("detectionHint", d.detectionHint), it.text("translateTo"),
-                it.optBoolean("rows", d.rows), it.optBoolean("byName", d.byName), it.optInt("stick", d.stick),
+                it.optBoolean("rows", d.rows), it.optBoolean("byName", d.byName), it.optInt("stick", d.stick), it.text("language"),
             )
         } ?: d
         games.clear(); games += newGames
@@ -287,7 +289,7 @@ object Library {
             }
         }
         val index = File(staging, "library.json")
-        require(index.exists()) { "This file is not a Dux Ludi backup" }
+        require(index.exists()) { tr("This file is not a Dux Ludi backup") }
         return index.readText()
     }
 

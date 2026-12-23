@@ -45,8 +45,8 @@ import kotlinx.coroutines.withContext
 fun AskPanel(state: ReaderState, guide: Guide, app: MainActivity) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     if (!Ask.ready(app)) return Column(Modifier.padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Ask a question and get a short answer from this guide. It needs an AI service: Claude with your own key, or a free model on your own computer.", color = quiet)
-        Button({ app.go(Place.AnswerSetup) }) { Text("Set up") }
+        Text(tr("Ask a question and get a short answer from this guide. It needs an AI service: Claude with your own key, or a free model on your own computer."), color = quiet)
+        Button({ app.go(Place.AnswerSetup) }) { Text(tr("Set up")) }
     }
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -82,16 +82,16 @@ fun AskPanel(state: ReaderState, guide: Guide, app: MainActivity) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 state.question, { state.question = it }, Modifier.weight(1f).focusRequester(focus).onFocusChanged { if (it.isFocused) app.typing = true },
-                placeholder = { Text("Ask about this guide") }, singleLine = true,
+                placeholder = { Text(tr("Ask about this guide")) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences, imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { ask() }),
             )
-            Button({ ask() }, enabled = !state.asking && state.question.isNotBlank()) { Text("Ask") }
+            Button({ ask() }, enabled = !state.asking && state.question.isNotBlank()) { Text(tr("Ask")) }
         }
-        if (state.asking) Text("Reading the guide…", color = quiet)
+        if (state.asking) Text(tr("Reading the guide…"), color = quiet)
         state.askProblem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         state.answer?.let { answer ->
             Text(answer.text.replace(Regex("""\s*\[\d{1,3}(?:\s*,\s*\d{1,3})*]"""), ""), fontSize = 16.sp, lineHeight = 23.sp)
-            if (answer.sources.isNotEmpty()) Text("From the guide", Modifier.padding(top = 4.dp), color = quiet, fontSize = 13.sp)
+            if (answer.sources.isNotEmpty()) Text(tr("From the guide"), Modifier.padding(top = 4.dp), color = quiet, fontSize = 13.sp)
             answer.sources.forEach { s ->
                 TextButton({ state.jump(s.position); state.panel = ReaderState.Panel.None }) { Text(s.title, maxLines = 1) }
             }
@@ -125,7 +125,7 @@ fun AnswerSetupScreen(app: MainActivity) {
         if (problem == null) {
             if (claude) Accounts.set(app, Ask.PROVIDER to "claude", Ask.CLAUDE_KEY to key, Ask.CLAUDE_MODEL to model)
             else Accounts.set(app, Ask.PROVIDER to "other", Ask.OTHER_ADDRESS to address, Ask.OTHER_KEY to otherKey, Ask.OTHER_MODEL to otherModel)
-            app.say("Answers are ready")
+            app.say(tr("Answers are ready"))
             app.back()
         }
     }
@@ -136,30 +136,30 @@ fun AnswerSetupScreen(app: MainActivity) {
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
     )
     Column(Modifier.fillMaxSize()) {
-        Header("Answers from guides", { app.back() })
+        Header(tr("Answers from guides"), { app.back() })
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choices(listOf("Claude", "My own server"), if (claude) 0 else 1) { claude = it == 0; problem = null }
+            Choices(listOf("Claude", tr("My own server")), if (claude) 0 else 1) { claude = it == 0; problem = null }
             if (claude) {
-                Text("Each question sends the closest parts of the guide, not all of it, and is billed to your Anthropic account. Opus costs a few cents a question, and Haiku far less.", color = quiet)
-                Secret(key, "Anthropic API key") { key = it }
+                Text(tr("Each question sends the closest parts of the guide, not all of it, and is billed to your Anthropic account. Opus costs a few cents a question, and Haiku far less."), color = quiet)
+                Secret(key, tr("Anthropic API key")) { key = it }
                 Choices(Ask.CLAUDE_MODELS.values.toList(), Ask.CLAUDE_MODELS.keys.indexOf(model)) { model = Ask.CLAUDE_MODELS.keys.elementAt(it) }
-                TextButton({ app.browse("https://platform.claude.com/settings/keys") }) { Text("Get a key") }
+                TextButton({ app.browse("https://platform.claude.com/settings/keys") }) { Text(tr("Get a key")) }
             } else {
-                Text("Works with Ollama, LM Studio and other servers with an OpenAI-style address. On your own computer it's free.", color = quiet)
+                Text(tr("Works with Ollama, LM Studio and other servers with an OpenAI-style address. On your own computer it's free."), color = quiet)
                 OutlinedTextField(
-                    address, { address = it }, Modifier.fillMaxWidth(), label = { Text("Address") }, placeholder = { Text("my-computer:11434") }, singleLine = true,
+                    address, { address = it }, Modifier.fillMaxWidth(), label = { Text(tr("Address")) }, placeholder = { Text("my-computer:11434") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
                 )
-                OutlinedTextField(otherModel, { otherModel = it }, Modifier.fillMaxWidth(), label = { Text("Model name") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next))
-                Secret(otherKey, "Key, if the server needs one") { otherKey = it }
+                OutlinedTextField(otherModel, { otherModel = it }, Modifier.fillMaxWidth(), label = { Text(tr("Model name")) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next))
+                Secret(otherKey, tr("Key, if the server needs one")) { otherKey = it }
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Row {
-                Button({ save() }, enabled = !busy && if (claude) key.isNotBlank() else address.isNotBlank() && otherModel.isNotBlank()) { Text(if (busy) "Checking…" else "Check and save") }
+                Button({ save() }, enabled = !busy && if (claude) key.isNotBlank() else address.isNotBlank() && otherModel.isNotBlank()) { Text(if (busy) tr("Checking…") else tr("Check and save")) }
                 if (Ask.ready(app)) TextButton({
                     Accounts.set(app, Ask.PROVIDER to "", Ask.CLAUDE_KEY to "", Ask.OTHER_ADDRESS to "", Ask.OTHER_KEY to "")
                     app.back()
-                }) { Text("Turn off") }
+                }) { Text(tr("Turn off")) }
             }
         }
     }
