@@ -4,16 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -36,6 +34,7 @@ import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -100,14 +99,13 @@ fun Modifier.dialogEdge(): Modifier = edge()?.let { border(it, MaterialTheme.sha
 
 /** Every theme as a sample of its own page. */
 @Composable
-fun ThemePicker(modifier: Modifier = Modifier) {
+fun ThemePicker(modifier: Modifier = Modifier, sample: Dp = 104.dp) {
     val picked = Look.of(Library.settings.theme)
-    val row = rememberScrollState()
-    Row(modifier.fillMaxWidth().horizontalScroll(row), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Look.entries.forEach { look ->
             val shape = RoundedCornerShape(6.dp)
             Column(
-                Modifier.width(104.dp).clip(shape).background(look.bg)
+                Modifier.width(sample).clip(shape).background(look.bg)
                     .border(if (look == picked) 2.dp else 1.dp, if (look == picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, shape)
                     .selectable(look == picked, role = Role.RadioButton) { Library.update(Library.settings.copy(theme = look.name)) }.padding(10.dp, 8.dp),
             ) {
@@ -134,6 +132,7 @@ object Icons {
     val Add = icon("M19,13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z")
     val Tune = icon("M3,17v2h6v-2H3zM3,5v2h10V5H3zM13,21v-2h8v-2h-8v-2h-2v6h2zM7,9v2H3v2h4v2h2V9H7zM21,13v-2H11v2h10zM15,9h2V7h4V5h-4V3h-2v6z")
     val Theme = icon("M12,2a10,10 0,1 0,0,20a10,10 0,1 0,0,-20zM12,20V4a8,8 0,0 1,0,16z")
+    val Undo = icon("M12.5,8c-2.65,0 -5.05,0.99 -6.9,2.6L2,7v9h9l-3.62,-3.62c1.39,-1.16 3.16,-1.88 5.12,-1.88 3.54,0 6.55,2.31 7.6,5.5l2.37,-0.78C21.08,11.03 17.15,8 12.5,8z")
     val Pen = icon("M3,17.25V21h3.75L17.81,9.94l-3.75,-3.75L3,17.25zM20.71,7.04c0.39,-0.39 0.39,-1.02 0,-1.41l-2.34,-2.34c-0.39,-0.39 -1.02,-0.39 -1.41,0l-1.83,1.83 3.75,3.75 1.83,-1.83z")
 }
 

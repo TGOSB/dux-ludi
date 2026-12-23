@@ -112,7 +112,8 @@ fun HomeScreen(app: MainActivity) {
         }
     }
     if (theming) AlertDialog(
-        { theming = false }, modifier = Modifier.dialogEdge(), title = { Text("Theme") }, text = { ThemePicker() },
+        { theming = false }, modifier = Modifier.dialogEdge(), title = { Text("Theme") },
+        text = { ThemePicker(Modifier.verticalScroll(rememberScrollState()), sample = 80.dp) },
         confirmButton = { TextButton({ theming = false }) { Text("Done") } },
     )
     if (adding) NameDialog("Add a game", "Game name", "", { adding = false }) { app.go(Place.OfGame(Library.addGame(it).id)) }
@@ -197,7 +198,7 @@ private fun GuideRow(app: MainActivity, guide: Guide, gameName: String? = null) 
                 else -> "${(guide.progress * 100).toInt()}% read"
             }
             Text(listOfNotNull(gameName, guide.kind.label, read).joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-            if (guide.opened > 0) LinearProgressIndicator({ guide.progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp), drawStopIndicator = {})
+            if (guide.opened > 0) LinearProgressIndicator({ guide.progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp), trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), drawStopIndicator = {})
         }
         Box {
             Tool(Icons.More, "More for this guide") { menu = true }
@@ -368,6 +369,8 @@ fun PreferencesScreen(app: MainActivity) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Title("Theme")
             ThemePicker()
+            Title("Game detection")
+            DetectionSettings(app)
             Title("Reading")
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Text size", Modifier.weight(1f))
@@ -381,8 +384,6 @@ fun PreferencesScreen(app: MainActivity) {
             Title("Two screens")
             Toggle("Open on the smaller screen", "On a Thor, that is the bottom one", s.smallScreenFirst) { Library.update(s.copy(smallScreenFirst = it)) }
             Toggle("Leave the controller with the game", "While you read, buttons keep going to the other screen. Turn off to page with L1 and R1.", s.handsOff) { Library.update(s.copy(handsOff = it)) }
-            Title("Game detection")
-            DetectionSettings(app)
             Title("Backup")
             Text("Deleting the app deletes your guides, so keep a backup somewhere else.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.padding(bottom = 32.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -429,7 +430,7 @@ private fun DetectionSettings(app: MainActivity) {
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(if (linked != null) "$name is linked" else "$name folder", Modifier.weight(1f))
-            if (linked != null) TextButton({ save(null) }) { Text("Unlink") } else OutlinedButton({ pick.launch(Watcher.pickerStart(name)) }) { Text("Link") }
+            if (linked != null) TextButton({ save(null) }) { Text("Unlink") } else Button({ pick.launch(Watcher.pickerStart(name)) }) { Text("Link") }
         }
     }
     Text("Link the folder of each app you start games with. Dux Ludi reads its record of the games you started, and only on this device.", color = MaterialTheme.colorScheme.onSurfaceVariant)

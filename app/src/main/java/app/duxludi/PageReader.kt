@@ -69,8 +69,9 @@ interface Pages : AutoCloseable {
 /** Android refuses to draw bitmaps over 100 MB, so stay under 24 million pixels. */
 private const val MAX_PIXELS = 24_000_000
 
+/** Turns pages negative. Scanned paper is never quite white, so anything close to it becomes fully black. */
 private val NEGATIVE = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-    -1f, 0f, 0f, 0f, 255f, 0f, -1f, 0f, 0f, 255f, 0f, 0f, -1f, 0f, 255f, 0f, 0f, 0f, 1f, 0f,
+    -1.15f, 0f, 0f, 0f, 270f, 0f, -1.15f, 0f, 0f, 270f, 0f, 0f, -1.15f, 0f, 270f, 0f, 0f, 0f, 1f, 0f,
 )))
 
 class PdfPages(file: File) : Pages {

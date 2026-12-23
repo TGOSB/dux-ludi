@@ -102,14 +102,20 @@ fun MarkLayer(guideId: String, page: Int, markup: Markup) {
                 // A second finger means pinch or pan, so drop the stroke.
                 if (event.changes.count { it.pressed } > 1) { cancelled = true; current = null }
                 val change = event.changes.firstOrNull { it.id == down.id }
-                if (change == null || !change.pressed) break
+                if (change == null) break
                 if (!cancelled && change.position != change.previousPosition) {
                     if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop / 2) moved = true
-                    if (tool == MarkTool.PEN) points += spot(change.position)
+                    if (tool == MarkTool.PEN) {
+                        // Android bundles quick movements into one event.
+                        change.historical.forEach { points += spot(it.position) }
+                        points += spot(change.position)
+                    }
                     else if (points.size == 1) points += spot(change.position) else points[1] = spot(change.position)
                     if (moved && tool.shape != null && tool != MarkTool.LABEL) current = Mark(page, tool.shape, state.ink, points.toList())
                 }
                 change.consume()
+                // Checked last, since lifting the finger can carry the final position.
+                if (!change.pressed) break
             }
             val drawn = current
             current = null
@@ -179,23 +185,26 @@ fun MarkBar(app: MainActivity, guideId: String, markup: Markup) {
         MarkStore.save(guideId)
         markup.labelling = null
     }
+    var choosingInk by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            MarkTool.entries.forEach { t ->
-                FilterChip(markup.tool == t, { markup.tool = t }, { Text(t.label) }, Modifier.padding(end = 6.dp))
-            }
-            INKS.forEach { (name, value) ->
-                val picked = markup.ink == value.toInt()
-                Box(
-                    Modifier.size(44.dp).clip(CircleShape).clickable { markup.ink = value.toInt() }.semantics { contentDescription = "$name ink" }.padding(8.dp)
-                        .border(if (picked) 3.dp else 1.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(5.dp).background(Color(value), CircleShape),
-                )
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (choosingInk) INKS.forEach { (name, value) ->
+                InkDot(value.toInt(), "$name ink", markup.ink == value.toInt()) { markup.ink = value.toInt(); choosingInk = false }
+            } else MarkTool.entries.forEach { t ->
+                FilterChip(markup.tool == t, { markup.tool = t }, { Text(t.label, fontSize = 13.sp) }, Modifier.padding(end = 3.dp))
             }
         }
-        TextButton({ marks.removeAt(marks.lastIndex); MarkStore.save(guideId) }, enabled = marks.isNotEmpty()) { Text("Undo") }
+        if (!choosingInk) InkDot(markup.ink, "Change color", false) { choosingInk = true }
+        Tool(Icons.Undo, "Undo", enabled = marks.isNotEmpty()) { marks.removeAt(marks.lastIndex); MarkStore.save(guideId) }
         TextButton({ markup.stop() }) { Text("Done") }
     }
 }
+
+@Composable
+private fun InkDot(ink: Int, label: String, picked: Boolean, onClick: () -> Unit) = Box(
+    Modifier.size(48.dp).clip(CircleShape).clickable(onClick = onClick).semantics { contentDescription = label }.padding(10.dp)
+        .border(if (picked) 3.dp else 1.dp, MaterialTheme.colorScheme.onSurface, CircleShape).padding(5.dp).background(Color(ink), CircleShape),
+)
 
 @Composable
 private fun LabelField(app: MainActivity, onCancel: () -> Unit, onDone: (String) -> Unit) {
