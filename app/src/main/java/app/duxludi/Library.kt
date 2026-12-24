@@ -21,7 +21,8 @@ import java.util.zip.ZipOutputStream
 enum class Kind(val label: String) { TEXT("TXT"), HTML("Web page"), PDF("PDF"), COMIC("CBZ"), IMAGE("Image"), /** A web address, opened in the app's browser. */ LINK("Link") }
 
 data class Game(val id: String, val name: String, val cover: String? = null, val opened: Long = 0, /** Keys of other titles this game goes by. */ val roms: List<String> = emptyList(),
-    /** This game's number on RetroAchievements. */ val retroId: Int? = null, /** Don't guess the number; the last guess was wrong. */ val retroAsk: Boolean = false)
+    /** This game's number on RetroAchievements. */ val retroId: Int? = null, /** Don't guess the number; the last guess was wrong. */ val retroAsk: Boolean = false,
+    /** This game's number on the person's RomM server. */ val rommId: Int? = null, /** Don't guess the number; the last guess was wrong. */ val rommAsk: Boolean = false)
 
 data class CheckItem(val text: String, val done: Boolean)
 
@@ -218,6 +219,7 @@ object Library {
         put("games", JSONArray(games.map {
             JSONObject().put("id", it.id).put("name", it.name).putOpt("cover", it.cover).put("opened", it.opened)
                 .put("roms", JSONArray(it.roms)).putOpt("retroId", it.retroId).put("retroAsk", it.retroAsk)
+                .putOpt("rommId", it.rommId).put("rommAsk", it.rommAsk)
         }))
         put("guides", JSONArray(guides.map {
             JSONObject().put("id", it.id).put("game", it.gameId).put("title", it.title).put("kind", it.kind.name)
@@ -245,7 +247,8 @@ object Library {
         val newGames = o.objects("games").map {
             Game(it.getString("id"), it.getString("name"), it.text("cover"), it.optLong("opened"),
                 it.optJSONArray("roms")?.let { a -> List(a.length()) { i -> a.getString(i) } }.orEmpty(),
-                if (it.has("retroId")) it.getInt("retroId") else null, it.optBoolean("retroAsk"))
+                if (it.has("retroId")) it.getInt("retroId") else null, it.optBoolean("retroAsk"),
+                if (it.has("rommId")) it.getInt("rommId") else null, it.optBoolean("rommAsk"))
         }
         val newGuides = o.objects("guides").map {
             Guide(

@@ -29,20 +29,19 @@ class HttpProblem(val code: Int, val body: String) : IOException(tr("The server 
 object Net {
     fun encode(s: String): String = URLEncoder.encode(s, "UTF-8")
 
-    fun get(url: String): String = open(url).read()
+    fun get(url: String, headers: Map<String, String> = emptyMap()): String = open(url, headers).read()
 
-    fun post(url: String, headers: Map<String, String>, body: String): String = open(url).run {
+    fun post(url: String, headers: Map<String, String>, body: String): String = open(url, headers).run {
         requestMethod = "POST"
         doOutput = true
         readTimeout = 180_000 // Written answers take a while.
         setRequestProperty("Content-Type", "application/json")
-        headers.forEach { (k, v) -> setRequestProperty(k, v) }
         outputStream.use { it.write(body.toByteArray()) }
         read()
     }
 
     /** Saves [url] to [to]. [progress] gets the bytes so far, and throws to stop. */
-    fun download(url: String, to: File, progress: (Long) -> Unit = {}) = open(url).let { c ->
+    fun download(url: String, to: File, headers: Map<String, String> = emptyMap(), progress: (Long) -> Unit = {}) = open(url, headers).let { c ->
         try {
             if (c.responseCode !in 200..299) throw HttpProblem(c.responseCode, "")
             c.inputStream.use { input ->
@@ -63,10 +62,11 @@ object Net {
         }
     }
 
-    private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+    private fun open(url: String, headers: Map<String, String> = emptyMap()) = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 15_000
         readTimeout = 30_000
         setRequestProperty("User-Agent", "DuxLudi/${BuildConfig.VERSION_NAME} (Android)")
+        headers.forEach { (k, v) -> setRequestProperty(k, v) }
     }
 
     private fun HttpURLConnection.read(): String = try {
@@ -85,6 +85,8 @@ object Accounts {
 
     const val RETRO_NAME = "retroName"
     const val RETRO_KEY = "retroKey"
+    const val ROMM_ADDRESS = "rommAddress"
+    const val ROMM_TOKEN = "rommToken"
 }
 
 /** A small picture from the web, kept in the cache after the first time. */
