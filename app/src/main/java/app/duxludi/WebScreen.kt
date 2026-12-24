@@ -55,18 +55,6 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 
-private class Site(val name: String, val about: String, val search: (String) -> String)
-
-private val SITES = listOf(
-    Site("GameFAQs", "Walkthroughs, FAQs and maps") { "https://gamefaqs.gamespot.com/search?game=$it" },
-    Site("StrategyWiki", "Community walkthroughs") { "https://strategywiki.org/w/index.php?search=$it" },
-    Site("Neoseeker", "Guides and wikis") { "https://duckduckgo.com/?q=site%3Aneoseeker.com+$it+guide" },
-    Site("IGN", "Wiki guides") { "https://www.ign.com/search?q=$it" },
-    Site("Zelda Dungeon", "Zelda walkthroughs and maps") { "https://www.zeldadungeon.net/?s=$it" },
-    Site("VGMaps", "Maps for classic games") { "https://duckduckgo.com/?q=site%3Avgmaps.com+$it" },
-    Site("Web search", "Anything else") { "https://duckduckgo.com/?q=$it+walkthrough" },
-)
-
 private val AD_HOSTS = listOf(
     "doubleclick.net", "googlesyndication.com", "googletagservices.com", "google-analytics.com", "amazon-adsystem.com", "adnxs.com",
     "taboola.com", "outbrain.com", "criteo.com", "criteo.net", "pubmatic.com", "rubiconproject.com", "openx.net", "scorecardresearch.com",
@@ -76,7 +64,7 @@ private val AD_HOSTS = listOf(
 /** Browses guide sites and saves what is on the page into the game's library. */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
+fun WebScreen(app: MainActivity, gameId: String, link: String? = null, preferred: Boolean = false) {
     val game = Library.game(gameId) ?: return
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
@@ -88,6 +76,10 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
     /** The guide saved last on this visit. More pages can be added to it. */
     var latest by remember { mutableStateOf<String?>(null) }
     val memory = remember { app.getSharedPreferences("web", android.content.Context.MODE_PRIVATE) }
+    /** Set when a page opens that should be saved without a tap. */
+    var wanted by remember { mutableStateOf<String?>(null) }
+    /** True while the site asks the person to show that they're human. */
+    var checking by remember { mutableStateOf(false) }
     val finished = remember { arrayOfNulls<CompletableDeferred<Unit>>(1) }
 
     val web = remember {
@@ -129,6 +121,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                     view.evaluateJavascript("JSON.stringify([...document.querySelectorAll('a[href]')].map(a => a.href).slice(0, 4000))") { r ->
                         val links = JSONArray(JSONArray("[$r]").optString(0, "[]"))
                         parts = GuideAddress.parts(url, List(links.length()) { links.getString(it) })
+                        if (job == null && Sources.savesItself(Library.settings, url)) view.evaluateJavascript(Saver.CHECKING) { if (it != "true") wanted = url }
                     }
                 }
             }
@@ -145,7 +138,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
 
     fun open(url: String) { started = true; address = url; web.loadUrl(url) }
 
-    LaunchedEffect(link) { if (link != null) open(link) }
+    LaunchedEffect(link) { (link ?: if (preferred) Sources.address(Library.settings, game.name) else null)?.let(::open) }
 
     suspend fun capture(): Capture {
         val result = CompletableDeferred<String>()
@@ -153,7 +146,21 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
         return Capture.parse(JSONArray("[${result.await()}]").getString(0))
     }
 
-    fun save(all: List<String>) {
+    /** Waits while the site checks for a person. The page stays free to tap. */
+    suspend fun passCheck() {
+        while (true) {
+            val answer = CompletableDeferred<String>()
+            web.evaluateJavascript(Saver.CHECKING) { answer.complete(it) }
+            if (answer.await() != "true") break
+            checking = true
+            saving = tr("Pass the check on this page to go on")
+            delay(1500)
+        }
+        if (checking) delay(1500) // The real page is loading.
+        checking = false
+    }
+
+    fun save(all: List<String>, byItself: Boolean = false) {
         job = scope.launch {
             val agent = web.settings.userAgentString
             val pages = mutableListOf<Capture>()
@@ -170,6 +177,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                             delay(400)
                         }
                     } else saving = tr("Saving")
+                    passCheck()
                     val page = capture()
                     if (page.kind == "file") {
                         saveFile(app, page.url, Uri.parse(page.url).lastPathSegment ?: "file", agent, gameId) { saving = it }
@@ -189,19 +197,29 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                 }
                 Library.add(guide)
                 latest = guide.id
+                val done = byItself && stopped == null
                 app.say(listOfNotNull(
                     if (stopped == null) tr("Saved \"{0}\"", guide.title) else tr("{0} Saved the first {1} pages.", stopped, pages.size),
                     if (missed > 0) tr("{0} pictures could not be downloaded.", missed) else null,
                 ).joinToString(" "))
+                if (done) app.goToGuide(guide.id)
             } catch (e: IOException) {
                 app.say(tr("The guide could not be saved: {0}", e.message))
             } catch (e: org.json.JSONException) {
                 app.say(tr("This page could not be read"))
             } finally {
                 saving = null
+                checking = false
                 job = null
             }
         }
+    }
+
+    LaunchedEffect(wanted) {
+        val url = wanted ?: return@LaunchedEffect
+        val base = GuideAddress.base(url)
+        // Leave alone what is saved already, and what the person stopped a moment ago.
+        if (job == null && Library.guidesOf(gameId).none { GuideAddress.base(it.source.orEmpty()) == base }) save(parts.ifEmpty { listOf(GuideAddress.clean(url)) }.take(200), byItself = true)
     }
 
     fun addPage(to: Guide) {
@@ -255,7 +273,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
             if (started) {
                 AndroidView({ web }, Modifier.fillMaxSize())
                 // Block taps while pages load by themselves.
-                if (saving != null) Box(Modifier.fillMaxSize().clickable(enabled = true, indication = null, interactionSource = null) {})
+                if (saving != null && !checking) Box(Modifier.fillMaxSize().clickable(enabled = true, indication = null, interactionSource = null) {})
             } else {
                 LazyColumn(Modifier.fillMaxSize()) {
                     memory.getString(gameId, null)?.let { last ->
@@ -266,9 +284,9 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                             }
                         }
                     }
-                    items(SITES) { site ->
+                    items(Sources.SITES) { site ->
                         Column(Modifier.fillMaxWidth().clickable { open(site.search(Uri.encode(game.name))) }.padding(20.dp, 11.dp)) {
-                            Text(site.name, fontSize = 17.sp)
+                            Text(tr(site.name), fontSize = 17.sp)
                             Text(tr(site.about), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
                         }
                     }

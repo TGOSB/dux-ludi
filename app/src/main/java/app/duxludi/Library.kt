@@ -74,6 +74,13 @@ data class Settings(
     val stick: Int = 1,
     /** The language of the app itself, or null for the device's. */
     val language: String? = null,
+    /** Download new versions of the app as they come out. Installing always asks. */
+    val autoUpdate: Boolean = false,
+    /** Where to look for guides first: a [Sources] id, or null to ask. */
+    val guideSource: String? = null,
+    /** The person's own source. "{game}" stands for the game's name. */
+    val guideAddress: String = "",
+    val autoGuides: Boolean = false,
 )
 
 /** All saved data. Every window of the app runs in one process and shares this, so both screens stay in step. */
@@ -229,7 +236,8 @@ object Library {
                 .put("keepScreenOn", it.keepScreenOn).put("handsOff", it.handsOff).put("smallScreenFirst", it.smallScreenFirst)
                 .putOpt("cocoonFolder", it.cocoonFolder).putOpt("retroArchFolder", it.retroArchFolder).put("follow", it.follow)
                 .put("detectionHint", it.detectionHint).putOpt("translateTo", it.translateTo)
-                .put("rows", it.rows).put("byName", it.byName).put("stick", it.stick).putOpt("language", it.language)
+                .put("rows", it.rows).put("byName", it.byName).put("stick", it.stick).putOpt("language", it.language).put("autoUpdate", it.autoUpdate)
+                .putOpt("guideSource", it.guideSource).put("guideAddress", it.guideAddress).put("autoGuides", it.autoGuides)
         })
     }
 
@@ -260,7 +268,8 @@ object Library {
                 it.optBoolean("justify", d.justify), it.optBoolean("keepScreenOn", d.keepScreenOn),
                 it.optBoolean("handsOff", d.handsOff), it.optBoolean("smallScreenFirst", d.smallScreenFirst),
                 it.text("cocoonFolder"), it.text("retroArchFolder"), it.optBoolean("follow", d.follow), it.optBoolean("detectionHint", d.detectionHint), it.text("translateTo"),
-                it.optBoolean("rows", d.rows), it.optBoolean("byName", d.byName), it.optInt("stick", d.stick), it.text("language"),
+                it.optBoolean("rows", d.rows), it.optBoolean("byName", d.byName), it.optInt("stick", d.stick), it.text("language"), it.optBoolean("autoUpdate", d.autoUpdate),
+                it.text("guideSource"), it.optString("guideAddress"), it.optBoolean("autoGuides"),
             )
         } ?: d
         games.clear(); games += newGames

@@ -23,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
@@ -30,6 +31,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -42,7 +44,7 @@ sealed interface Place {
     data class Achievements(val gameId: String) : Place
     data class Manuals(val gameId: String) : Place
     data object AnswerSetup : Place
-    data class Web(val gameId: String, /** Where to start, for a saved link. */ val url: String? = null) : Place
+    data class Web(val gameId: String, /** Where to start, for a saved link. */ val url: String? = null, /** Start at the preferred source. */ val preferred: Boolean = false) : Place
     data class Cover(val gameId: String) : Place
     data object Monthly : Place
     data class Reading(val guideId: String) : Place
@@ -69,7 +71,17 @@ class MainActivity : ComponentActivity() {
     /** Opens the guide last read for [game], or its page if there is none. */
     fun openGame(game: Game) {
         val guide = Library.guidesOf(game.id).firstOrNull { it.opened > 0 } ?: Library.guidesOf(game.id).singleOrNull()
-        if (guide != null) goToGuide(guide.id) else go(Place.OfGame(game.id))
+        if (guide != null) goToGuide(guide.id) else {
+            go(Place.OfGame(game.id))
+            Sources.fetch(this, game)
+        }
+    }
+
+    /** Adds a game and shows it. */
+    fun startGame(name: String) {
+        val game = Library.addGame(name)
+        go(Place.OfGame(game.id))
+        Sources.fetch(this, game)
     }
 
     private suspend fun watch() {
@@ -98,6 +110,11 @@ class MainActivity : ComponentActivity() {
         if (state == null) startAt(intent) else state.getString(Screens.GUIDE)?.let { goToGuide(it) }
 
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { watch() } }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                snapshotFlow { Library.settings.autoUpdate }.collectLatest { if (it) Updates.follow(this@MainActivity) else Updates.forget(this@MainActivity) }
+            }
+        }
         setContent {
             val look = Look.of(Library.settings.theme)
             LaunchedEffect(look) {
@@ -127,7 +144,7 @@ class MainActivity : ComponentActivity() {
                         is Place.Achievements -> AchievementsScreen(this@MainActivity, place.gameId)
                         is Place.Manuals -> ManualScreen(this@MainActivity, place.gameId)
                         Place.AnswerSetup -> AnswerSetupScreen(this@MainActivity)
-                        is Place.Web -> WebScreen(this@MainActivity, place.gameId, place.url)
+                        is Place.Web -> WebScreen(this@MainActivity, place.gameId, place.url, place.preferred)
                         is Place.Cover -> CoverScreen(this@MainActivity, place.gameId)
                         Place.Monthly -> MonthlyScreen(this@MainActivity)
                         is Place.Reading -> ReaderScreen(this@MainActivity, place.guideId)

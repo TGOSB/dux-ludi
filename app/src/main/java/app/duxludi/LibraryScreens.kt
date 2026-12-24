@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -97,6 +98,7 @@ fun HomeScreen(app: MainActivity) {
             Tool(Icons.Tune, tr("Settings")) { app.go(Place.Preferences) }
         }
         NowPlayingRow(app)
+        ReadyRow(app)
         if (games.isEmpty()) {
             Column(Modifier.fillMaxSize().padding(24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                 Text(tr("What are you playing?"), fontFamily = FontFamily.Serif, fontSize = 24.sp)
@@ -123,7 +125,27 @@ fun HomeScreen(app: MainActivity) {
     )
     if (adding) NameDialog(tr("Add a game"), tr("Game name"), "", { adding = false }, more = {
         TextButton({ adding = false; app.go(Place.Monthly) }) { Text(tr("See the Game of the Month")) }
-    }) { app.go(Place.OfGame(Library.addGame(it).id)) }
+    }) { app.startGame(it) }
+}
+
+/** Offers a new version of the app that has already been downloaded. */
+@Composable
+private fun ReadyRow(app: MainActivity) {
+    val release = Updates.ready ?: return
+    var hidden by rememberSaveable { mutableStateOf("") }
+    var installing by remember { mutableStateOf(false) }
+    if (hidden == release.version) return
+    Row(Modifier.padding(start = 16.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr("Dux Ludi {0} is ready to install.", release.version), Modifier.weight(1f), fontSize = 15.sp)
+        Button({
+            app.lifecycleScope.launch {
+                installing = true
+                tryOnline { Updates.install(app, Updates.fetch(app, release) {})?.let { throw IOException(it) } }?.let(app::say)
+                installing = false
+            }
+        }, enabled = !installing) { Text(tr("Update")) }
+        Tool(Icons.Close, tr("Hide this")) { hidden = release.version }
+    }
 }
 
 /** Shows the detected game, or how to turn detection on. */
@@ -153,7 +175,7 @@ private fun NowPlayingRow(app: MainActivity) {
         }
         if (game != null) Button({ app.openGame(game) }) { Text(tr("Open guide")) } else {
             if (Library.games.isNotEmpty()) TextButton({ choosing = true }) { Text(tr("Match")) }
-            Button({ app.go(Place.OfGame(Library.addGame(Detect.title(title)).id)) }) { Text(tr("Add game")) }
+            Button({ app.startGame(Detect.title(title)) }) { Text(tr("Add game")) }
         }
     }
     if (choosing) AlertDialog(
@@ -291,7 +313,7 @@ fun GameScreen(app: MainActivity, gameId: String) {
         LazyColumn(contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button({ app.go(Place.Web(gameId)) }) { Text(tr("Find online")) }
+                    Button({ app.go(Place.Web(gameId, preferred = true)) }) { Text(tr("Find online")) }
                     OutlinedButton({ app.go(Place.Manuals(gameId)) }) { Text(tr("Find manual")) }
                     OutlinedButton({ files.launch(arrayOf("*/*")) }, enabled = !importing) { Text(if (importing) tr("Adding…") else tr("Add files")) }
                 }
@@ -420,6 +442,8 @@ fun PreferencesScreen(app: MainActivity) {
             Title(tr("Library"))
             Choices(listOf(tr("Covers"), tr("List")), if (s.rows) 1 else 0) { Library.update(s.copy(rows = it == 1)) }
             Choices(listOf(tr("Latest first"), tr("By name")), if (s.byName) 1 else 0) { Library.update(s.copy(byName = it == 1)) }
+            Title(tr("Finding guides"))
+            SourceSettings()
             Title(tr("Game detection"))
             DetectionSettings(app)
             Title(tr("Accounts"))
@@ -456,6 +480,8 @@ fun PreferencesScreen(app: MainActivity) {
             }
             Title(tr("About"))
             UpdateRow(app)
+            Toggle(tr("Download updates automatically"), tr("On Wi-Fi, while the app is open. You still choose when to install."), s.autoUpdate) { Library.update(s.copy(autoUpdate = it)) }
+            Spacer(Modifier.height(32.dp))
         }
     }
     restoring?.let { uri ->
@@ -482,7 +508,7 @@ private fun UpdateRow(app: MainActivity) {
     var status by remember { mutableStateOf<String?>(null) }
     var found by remember { mutableStateOf<Release?>(null) }
     var busy by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(bottom = 32.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Dux Ludi ${BuildConfig.VERSION_NAME}")
             status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -503,7 +529,7 @@ private fun UpdateRow(app: MainActivity) {
             app.lifecycleScope.launch {
                 busy = true
                 status = tryOnline {
-                    val file = withContext(Dispatchers.IO) { Updates.download(app, release) { status = tr("Downloading, {0}%", (it * 100).toInt()) } }
+                    val file = Updates.fetch(app, release) { status = tr("Downloading, {0}%", (it * 100).toInt()) }
                     status = tr("Waiting for Android")
                     Updates.install(app, file)?.let { throw IOException(it) }
                 }

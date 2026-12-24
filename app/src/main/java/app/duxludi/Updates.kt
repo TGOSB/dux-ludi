@@ -6,10 +6,17 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.net.ConnectivityManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -21,6 +28,7 @@ data class Release(val version: String, val notes: String, val url: String, val 
 
 /** Finds new versions on the project's GitHub page. Android itself refuses an update that isn't signed with the same key. */
 object Updates {
+    private const val HOUR = 60 * 60 * 1000L
     private const val LATEST = "https://api.github.com/repos/TGOSB/dux-ludi/releases/latest"
 
     /** The latest release if it is newer than this one, or null. */
@@ -49,8 +57,56 @@ object Updates {
         return false
     }
 
-    fun download(c: Context, release: Release, progress: (Float) -> Unit): File {
-        val file = File(c.cacheDir, "update.apk")
+    /** A new version that is downloaded and only needs the person's yes. */
+    var ready by mutableStateOf<Release?>(null)
+        private set
+    private val busy = Mutex()
+    private fun memory(c: Context) = c.getSharedPreferences("updates", Context.MODE_PRIVATE)
+    private fun kept(c: Context) = File(c.cacheDir, "update.apk")
+
+    /** Looks for a new version twice a day and downloads it on Wi-Fi. Runs until cancelled. */
+    suspend fun follow(c: Context) {
+        while (true) {
+            ready = withContext(Dispatchers.IO) { saved(c) }
+            val wait = memory(c).getLong("checked", 0) + 12 * HOUR - System.currentTimeMillis()
+            if (wait in 1..12 * HOUR) { delay(wait); continue }
+            val metered = c.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+            val problem = if (metered) "" else tryOnline {
+                withContext(Dispatchers.IO) { check()?.let { fetch(c, it) {} } }
+                memory(c).edit().putLong("checked", System.currentTimeMillis()).apply()
+            }
+            if (problem != null) delay(HOUR) // Offline, or GitHub is busy.
+        }
+    }
+
+    fun forget(c: Context) {
+        ready = null
+        kept(c).delete()
+        memory(c).edit().clear().apply()
+    }
+
+    /** The downloaded version, if it is still there and newer than this one. */
+    private fun saved(c: Context): Release? {
+        val version = memory(c).getString("version", null) ?: return null
+        if (kept(c).exists() && newer(version, BuildConfig.VERSION_NAME)) return Release(version, memory(c).getString("notes", "").orEmpty(), "", kept(c).length(), "")
+        kept(c).delete()
+        return null
+    }
+
+    /** Downloads [release], or finds the copy that is already here. */
+    suspend fun fetch(c: Context, release: Release, progress: (Float) -> Unit): File = busy.withLock {
+        withContext(Dispatchers.IO) {
+            if (saved(c)?.version != release.version) {
+                memory(c).edit().remove("version").commit()
+                if (!download(c, release, progress).renameTo(kept(c))) throw IOException(tr("The download was damaged. Try again."))
+                memory(c).edit().putString("version", release.version).putString("notes", release.notes).commit()
+            }
+            kept(c)
+        }
+    }
+
+    private fun download(c: Context, release: Release, progress: (Float) -> Unit): File {
+        val file = File(c.cacheDir, "update.part")
         Net.download(release.url, file) { progress(if (release.bytes > 0) it.toFloat() / release.bytes else 0f) }
         if (release.sha256.isNotEmpty()) {
             val digest = MessageDigest.getInstance("SHA-256")

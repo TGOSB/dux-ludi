@@ -27,7 +27,6 @@ object GuideAddress {
     private val PATTERNS = listOf(
         Regex("""^https?://gamefaqs\.gamespot\.com/[^/]+/[^/]+/faqs/\d+"""),
         Regex("""^https?://(www\.)?strategywiki\.org/wiki/[^/?#]+"""),
-        Regex("""^https?://(www\.)?ign\.com/wikis/[^/?#]+"""),
         Regex("""^https?://(www\.)?neoseeker\.com/[^/]+/faqs/[^/?#]+"""),
         // These guides are a page per chapter in the same folder.
         Regex("""^https?://(www\.)?neoseeker\.com/[^/]+/(guides|walkthrough)(?=[/?#]|$)"""),
@@ -38,6 +37,9 @@ object GuideAddress {
     /** The part of the address every page of the guide shares. For unknown sites, only ?page=2 style links count. */
     fun base(url: String): String =
         PATTERNS.firstNotNullOfOrNull { it.find(url)?.value } ?: url.substringBefore('#').substringBefore('?').trimEnd('/')
+
+    /** Whether [url] is a page of a guide, not a list of guides or a site's front page. */
+    fun isGuide(url: String) = isKnown(url) && !NOT_CONTENT.containsMatchIn(url) && !Regex("""/wiki/(Main_Page|[A-Za-z_]+:)""").containsMatchIn(url)
 
     fun isKnown(url: String) = PATTERNS.any { it.containsMatchIn(url) }
 
@@ -158,6 +160,10 @@ object Saver {
             c.disconnect()
         }
     }
+
+    /** Runs in the page. True while the site is checking that a person is there. Only the person can answer that. */
+    const val CHECKING = """(() => /^(just a moment|attention required|un instant)/i.test(document.title) ||
+      !!document.querySelector('#challenge-form,#challenge-running,#challenge-stage,#challenge-error-text,#cf-challenge-running'))()"""
 
     /** Runs in the page. Finds the guide itself, drops everything around it, and reports what it found as JSON. */
     val CAPTURE = """

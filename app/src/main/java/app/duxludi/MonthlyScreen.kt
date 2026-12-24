@@ -74,6 +74,6 @@ fun MonthlyScreen(app: MainActivity) {
     }
     if (naming) NameDialog(tr("Add a game"), tr("Game name"), Monthly.game(title), { naming = false }, action = tr("Add")) { name ->
         app.back()
-        app.go(Place.OfGame((Library.games.firstOrNull { Detect.key(it.name) == Detect.key(name) } ?: Library.addGame(name)).id))
+        Library.games.firstOrNull { Detect.key(it.name) == Detect.key(name) }?.let { app.go(Place.OfGame(it.id)) } ?: app.startGame(name)
     }
 }

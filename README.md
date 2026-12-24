@@ -18,6 +18,9 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Answers questions from the open guide, with your own Claude key or a model on your own computer. Claude can also
   search the web if you turn that on
 - Saves guides from the web for reading offline, including guides spread over several pages
+- Goes to your preferred guide site when a game has no guides yet, and can save the guide you open there by itself, or
+  download the game's manual
+- Can download its own updates, and asks before installing them
 - Opens two guides side by side in their own windows
 - Opens on the smaller screen, and leaves the controller with the game while you read
 - Speaks English, German, Spanish, French, Italian, Polish, Portuguese and Turkish
@@ -29,7 +32,8 @@ Dux Ludi has no server and no statistics of its own. It goes online when you bro
 the Game of the Month, and for the parts you use or turn on:
 
 - **Covers** come from RetroArch's collection. GitHub gets the system you choose and jsDelivr the covers you are shown.
-- **Check for updates** asks GitHub for the newest release, only when you press it.
+- **Check for updates** asks GitHub for the newest release. That happens only when you press it, or twice a day if you turn on
+  automatic downloads. Installing always asks first.
 - **RetroAchievements** gets your user name and key.
 - **Answers** send your question and the closest parts of the guide to the service you chose.
 - **Translation** runs on the device with Google's ML Kit. It downloads languages from Google and
