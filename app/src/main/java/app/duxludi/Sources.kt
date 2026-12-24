@@ -103,12 +103,13 @@ object Sources {
     /** Starts getting a guide for a game that has none, if the person turned that on. */
     fun fetch(app: MainActivity, game: Game) {
         val s = Library.settings
-        if (!s.autoGuides || s.guideSource == null || Library.guidesOf(game.id).isNotEmpty() || !tried.add(game.id)) return
+        if (!s.autoGuides || s.guideSource == null || Library.guidesOf(game.id).isNotEmpty()) return
+        val metered = app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+        if (s.guideSource == MANUALS && metered || !tried.add(game.id)) return
         if (s.guideSource != MANUALS) {
             address(s, game.name)?.let { app.go(Place.Web(game.id, preferred = true)) }
             return
         }
-        if (app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return
         app.lifecycleScope.launch {
             tryOnline {
                 val hits = withContext(Dispatchers.IO) { ManualIndex.find(app, game, Lang.locale.language) }

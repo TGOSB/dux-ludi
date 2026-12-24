@@ -46,7 +46,11 @@ import java.io.IOException
 
 @Composable
 fun ManualScreen(app: MainActivity, gameId: String) {
-    val game = Library.game(gameId) ?: return
+    val game = Library.game(gameId)
+    if (game == null) { // Deleted in another window.
+        LaunchedEffect(Unit) { app.back() }
+        return
+    }
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     var words by rememberSaveable { mutableStateOf(game.name) }
