@@ -19,6 +19,8 @@ data class Achievement(
     val type: String,
     /** How many of the game's players have it. */
     val winners: Int = 0,
+    /** When it was first earned, as "2026-12-24 01:57:02", or empty. */
+    val earnedAt: String = "",
 )
 
 /** A game on RetroAchievements that the person has played there. */
@@ -79,6 +81,9 @@ object Retro {
         progress[id] = fresh
     }
 
+    /** What the game last said about where the person is, such as "Desert Palace, 5 hearts". Null if they last played another game. */
+    suspend fun status(c: Context, id: Int): String? = withContext(Dispatchers.IO) { parseStatus(call(c, "API_GetUserProfile.php", ""), id) }
+
     private fun readOrNull(file: File) = try { parse(file.readText()) } catch (e: JSONException) { null }
     private fun folder(c: Context) = File(c.filesDir, "achievements")
     private fun call(c: Context, page: String, query: String) = call(Accounts.get(c, Accounts.RETRO_NAME), Accounts.get(c, Accounts.RETRO_KEY), page, query)
@@ -102,9 +107,16 @@ object Retro {
             Achievement(
                 it.getInt("ID"), it.getString("Title"), it.optString("Description"), it.optInt("Points"), it.optString("BadgeName"),
                 !it.isNull("DateEarned") || !it.isNull("DateEarnedHardcore"), if (it.isNull("type")) "" else it.getString("type"), it.optInt("NumAwarded"),
+                listOf("DateEarned", "DateEarnedHardcore").filterNot { key -> it.isNull(key) }.minOfOrNull { key -> it.getString(key) }.orEmpty(),
             )
         }.toList()
         return Progress(o.getString("Title"), o.optString("ConsoleName"), list, o.optString("ImageBoxArt").let { if (it.startsWith("/")) "https://media.retroachievements.org$it" else "" })
+    }
+
+    fun parseStatus(text: String, id: Int): String? {
+        val o = JSONObject(text)
+        if (o.optInt("LastGameID") != id || o.isNull("RichPresenceMsg")) return null
+        return o.getString("RichPresenceMsg").trim().ifEmpty { null }
     }
 
     fun parseRecent(text: String): List<RetroGame> = JSONArray(text).let { a ->

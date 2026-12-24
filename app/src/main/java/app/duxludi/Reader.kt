@@ -94,6 +94,8 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
     var askProblem by mutableStateOf<String?>(null)
     var asking by mutableStateOf(false)
     val markup = Markup()
+    /** Sections that match the person's place in the game, while they are on offer. */
+    var whereabouts by mutableStateOf<Whereabouts?>(null)
     /** A picture from the page, shown at full size. */
     var picture by mutableStateOf<java.io.File?>(null)
     /** Places left by jumping, the latest last. */
@@ -194,6 +196,7 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
             savePlace(guideId, state)
         }
     }
+    ContinueWatch(app, guide, state)
     BackHandler(state.panelOpen || state.markup.on || state.picture != null) {
         if (state.picture != null) state.picture = null
         else if (state.markup.labelling != null) state.markup.labelling = null
@@ -214,6 +217,7 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
             state.error?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp), color = MaterialTheme.colorScheme.onSurface) }
         }
         state.notice?.let { Text(it, Modifier.fillMaxWidth().raised().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
+        if (!state.panelOpen && !state.markup.on) ContinueBar(state)
         if (state.panelOpen && state.panel != ReaderState.Panel.Search) {
             Panel(state, guide, app, Modifier.fillMaxWidth().weight(1.4f, fill = false))
         }
@@ -307,7 +311,7 @@ private fun SearchBar(app: MainActivity, state: ReaderState) {
 private fun Panel(state: ReaderState, guide: Guide, app: MainActivity, modifier: Modifier) {
     Box(modifier.raised()) {
         when (state.panel) {
-            ReaderState.Panel.Contents -> ContentsPanel(state)
+            ReaderState.Panel.Contents -> ContentsPanel(state, guide, app)
             ReaderState.Panel.Bookmarks -> BookmarksPanel(state, guide)
             ReaderState.Panel.Display -> DisplayPanel(state, guide, app)
             ReaderState.Panel.Tasks -> TasksPanel(guide.gameId)
@@ -318,12 +322,17 @@ private fun Panel(state: ReaderState, guide: Guide, app: MainActivity, modifier:
 }
 
 @Composable
-private fun ContentsPanel(state: ReaderState) {
+private fun ContentsPanel(state: ReaderState, guide: Guide, app: MainActivity) {
     if (state.contents.isEmpty() && state.trail.isEmpty()) return PanelNote(tr("No sections were found in this guide."))
     val list = rememberLazyListState((state.current - 2).coerceAtLeast(0))
     LazyColumn(state = list) {
         if (state.trail.isNotEmpty()) item {
             TextButton({ state.retrace(); state.panel = ReaderState.Panel.None }, Modifier.padding(horizontal = 4.dp)) { Text(tr("Back to where you were")) }
+        }
+        if (state.contents.isNotEmpty() && Retro.connected(app)) item {
+            TextButton({ state.panel = ReaderState.Panel.None; state.launch { state.findPlace(app, guide, asked = true) } }, Modifier.padding(horizontal = 4.dp)) {
+                Text(tr("Find my place in the game"))
+            }
         }
         itemsIndexed(state.contents) { i, entry ->
             val here = i == state.current

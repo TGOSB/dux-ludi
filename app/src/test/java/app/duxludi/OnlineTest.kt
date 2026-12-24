@@ -15,7 +15,14 @@ class OnlineTest {
         assertEquals(listOf("First", "Second"), p.achievements.map { it.title })
         assertEquals(1, p.earned)
         assertEquals("", p.achievements[0].type)
+        assertEquals(listOf("", "2016-03-12 17:47:29"), p.achievements.map { it.earnedAt })
         assertEquals(0, Retro.parse("""{"Title":"X","Achievements":[]}""").achievements.size)
+    }
+
+    @Test fun readsTheStatusOfTheRightGameOnly() {
+        assertEquals("Desert Palace, 5 hearts", Retro.parseStatus("""{"LastGameID":7,"RichPresenceMsg":"Desert Palace, 5 hearts"}""", 7))
+        assertNull(Retro.parseStatus("""{"LastGameID":8,"RichPresenceMsg":"Desert Palace, 5 hearts"}""", 7))
+        assertNull(Retro.parseStatus("""{"LastGameID":7,"RichPresenceMsg":null}""", 7))
     }
 
     @Test fun readsPlayedGames() {
