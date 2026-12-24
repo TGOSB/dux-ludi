@@ -82,7 +82,7 @@ fun RommSetupScreen(app: MainActivity) {
                 return@Column
             }
             OutlinedTextField(
-                address, { address = it }, Modifier.fillMaxWidth(), label = { Text(tr("Address of your RomM server")) }, placeholder = { Text("192.168.1.20:8080") }, singleLine = true,
+                address, { address = it }, Modifier.fillMaxWidth(), label = { Text(tr("Address of your RomM server")) }, placeholder = { Text("192.168.0.10:8080") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Next),
             )
             Text(tr("In RomM, open Client API Tokens, make a token that may read games (roms.read), and choose to pair a device. Then type the code here within a minute."), color = quiet, fontSize = 14.sp)

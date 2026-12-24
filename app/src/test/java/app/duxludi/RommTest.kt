@@ -64,7 +64,7 @@ class RommTest {
         assertEquals("Awakening", Romm.longWord("Links Awakening"))
         assertEquals("Descent", Romm.longWord("Dragon's Descent"))
         assertEquals("Dragon", Romm.longWord("Dragons Den"))
-        assertNull(Romm.longWord("Tetris"))
+        assertNull(Romm.longWord("Elite"))
     }
 
     @Test fun triesHttpsFirst() {
