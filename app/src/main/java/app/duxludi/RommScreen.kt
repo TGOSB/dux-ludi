@@ -193,7 +193,7 @@ private fun About(app: MainActivity, game: Game, about: RommGame, problem: Strin
                     Text(about.platform, color = quiet)
                     about.released?.let { Fact(tr("Released"), date(it)) }
                     if (about.makers.isNotEmpty()) Fact(tr("Made by"), about.makers.joinToString(", "))
-                    if (about.genres.isNotEmpty()) Fact(tr("Kind"), about.genres.joinToString(", "))
+                    if (about.genres.isNotEmpty()) Fact(tr("Genre"), about.genres.joinToString(", "))
                     if (about.players.isNotEmpty()) Fact(tr("Players"), about.players)
                     about.storyHours?.let { Fact(tr("Story"), tr("about {0} hours", it)) }
                     about.allHours?.let { Fact(tr("Everything"), tr("about {0} hours", it)) }

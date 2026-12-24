@@ -110,9 +110,8 @@ object Romm {
 
     private fun sorted(games: List<RommGame>, wanted: String) = games.sortedByDescending { wanted in it.keys }
 
-    /** The longest word that is written the same everywhere, or null if [title] is a single word already. */
-    fun longWord(title: String): String? = title.split(Regex("""\s+""")).takeIf { it.size > 1 }
-        ?.map { it.trim { c -> !c.isLetterOrDigit() } }?.filter { w -> w.length > 3 && w.all { it.isLetterOrDigit() } }?.maxByOrNull { it.length }
+    /** The longest word that is written the same everywhere, or null if [title] has none but itself. A final s goes, because it may stand for 's. */
+    fun longWord(title: String): String? = title.split(Regex("""[^\p{L}\p{N}]+""")).map { it.removeSuffix("s") }.filter { it.length > 3 }.maxByOrNull { it.length }?.takeIf { it != title }
 
     /** The one game on the server that this is. Null if there is none, or if it is there for several systems. */
     fun match(game: Game, found: List<RommGame>): RommGame? {
