@@ -18,4 +18,9 @@ object SafeFile {
             throw e
         }
     }
+
+    /** Removes downloads that were cut off when the app was closed. Until a file is complete it is called "import", and no guide points to it. */
+    fun clearLeftovers(folder: File, before: Long) {
+        folder.listFiles().orEmpty().filter { File(it, "import").let { f -> f.exists() && f.lastModified() < before } }.forEach { it.deleteRecursively() }
+    }
 }

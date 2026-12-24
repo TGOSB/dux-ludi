@@ -124,7 +124,7 @@ object Covers {
 
 @Composable
 fun CoverScreen(app: MainActivity, gameId: String) {
-    val game = Library.game(gameId) ?: return
+    val game = Library.game(gameId) ?: return LaunchedEffect(Unit) { app.back() }
     val memory = remember { app.getSharedPreferences("covers", Context.MODE_PRIVATE) }
     var system by rememberSaveable { mutableStateOf(memory.getString("system", null)) }
     var words by rememberSaveable { mutableStateOf(game.name) }

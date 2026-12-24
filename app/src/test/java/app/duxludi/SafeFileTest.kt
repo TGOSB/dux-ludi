@@ -31,4 +31,14 @@ class SafeFileTest {
         assertThrows(JSONException::class.java) { Mark.read("""[{"page":0,"shape":"STAR","color":1,"points":[0,0],"text":""}]""") }
         assertFalse(Mark.read("""[{"page":0,"shape":"PEN","color":1,"points":[0,0],"text":""}]""").isEmpty())
     }
+
+    @Test fun clearsOnlyDownloadsThatWereCutOff() {
+        val guides = File(folder, "guides")
+        File(guides, "half/import").apply { parentFile!!.mkdirs(); writeText("x") }
+        File(guides, "whole/guide.pdf").apply { parentFile!!.mkdirs(); writeText("x") }
+        val fresh = File(guides, "fresh/import").apply { parentFile!!.mkdirs(); writeText("x"); setLastModified(9_000_000_000_000) }
+        SafeFile.clearLeftovers(guides, System.currentTimeMillis() + 5000)
+        assertEquals(setOf("whole", "fresh"), guides.list()!!.toSet())
+        assertEquals("x", fresh.readText())
+    }
 }

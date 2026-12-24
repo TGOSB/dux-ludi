@@ -1,5 +1,10 @@
 package app.duxludi
 
+import org.json.JSONException
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
+import android.widget.Toast
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,7 +40,6 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -203,15 +207,21 @@ object ManualRun {
 
     fun chosen() = rows.filter { it.choice != null && it.state != State.SAVED }
 
-    fun start(app: MainActivity) {
+    /** Outlives the window that started it, which closes when it moves to the other screen. Not "immediate", so that [job] is set before the work can end. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    fun start(c: Context) {
         if (job != null) return
+        val app = c.applicationContext
+        fun say(message: String) = Toast.makeText(app, message, Toast.LENGTH_LONG).show()
         val todo = chosen()
-        job = app.lifecycleScope.launch {
+        job = scope.launch {
             try {
                 var failed = 0
                 for (row in todo) {
                     val hit = row.choice ?: continue
                     if (Library.game(row.game.id) == null) continue
+                    if (Library.guidesOf(row.game.id).any(Manuals::isManual)) { row.state = State.SAVED; continue } // Saved by hand in the meantime.
                     row.progress = 0f
                     row.state = State.SAVING
                     try {
@@ -220,14 +230,18 @@ object ManualRun {
                         failed = 0
                     } catch (e: HttpProblem) {
                         row.state = State.FAILED
-                        if (e.code == 429) return@launch app.say(tr("The Internet Archive asks for a break. Try again in a few minutes."))
+                        if (e.code == 429) return@launch say(tr("The Internet Archive asks for a break. Try again in a few minutes."))
+                        if (e.code >= 500 && ++failed == 3) return@launch say(tr("The connection failed"))
                     } catch (e: IOException) {
                         row.state = State.FAILED
-                        if (++failed == 3) return@launch app.say(tr("The connection failed"))
+                        if ("ENOSPC" in e.message.orEmpty()) return@launch say(tr("There is no room left on this device"))
+                        if (++failed == 3) return@launch say(tr("The connection failed"))
+                    } catch (e: JSONException) { // The archive's page about this one is broken. The next may be fine.
+                        row.state = State.FAILED
                     }
                     if (hit.id != ROMM) delay(1000) // The archive asks automatic downloads to go slowly.
                 }
-                app.say(tr("{0} manuals saved", todo.count { it.state == State.SAVED }))
+                say(tr("{0} manuals saved", todo.count { it.state == State.SAVED }))
             } finally {
                 rows.filter { it.state == State.SAVING }.forEach { it.state = State.WAITING }
                 job = null
@@ -235,8 +249,8 @@ object ManualRun {
         }
     }
 
-    private suspend fun save(app: MainActivity, row: Row, hit: ManualHit) {
-        val guide = if (hit.id == ROMM) coroutineScope { Romm.manual(app, row.game) { ensureActive(); row.progress = it } } ?: throw IOException(tr("RomM doesn't have that any more"))
+    private suspend fun save(c: Context, row: Row, hit: ManualHit) {
+        val guide = if (hit.id == ROMM) coroutineScope { Romm.manual(c, row.game) { ensureActive(); row.progress = it } } ?: throw IOException(tr("RomM doesn't have that any more"))
         else withContext(Dispatchers.IO) { Manuals.download(hit, row.game.id) { ensureActive(); row.progress = it } }
         if (Library.game(row.game.id) != null) Library.add(guide) else withContext(Dispatchers.IO) { Library.guideDir(guide.id).deleteRecursively() }
     }
