@@ -42,8 +42,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -83,6 +85,16 @@ interface Pages : AutoCloseable {
 /** Android refuses to draw bitmaps over 100 MB, so stay under 24 million pixels. */
 private const val MAX_PIXELS = 24_000_000
 
+private fun shape(w: Int, h: Int) = (w.toFloat() / h.coerceAtLeast(1)).coerceIn(0.01f, 100f)
+
+/** How far a page [width] pixels wide can be zoomed. Compose closes the app over views past these sizes, which tall maps reach. */
+fun mostZoom(width: Float, shapes: List<Float>): Float {
+    val tallest = width / shapes.min()
+    val narrow = minOf(8_000f / width, 250_000f / tallest)
+    val wide = minOf(32_000f / width, 64_000f / tallest)
+    return maxOf(narrow, wide).coerceIn(1f, 8f)
+}
+
 /** Turns pages negative. Scanned paper is never quite white, so anything close to it becomes fully black. */
 private val NEGATIVE = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
     -1.15f, 0f, 0f, 0f, 270f, 0f, -1.15f, 0f, 0f, 270f, 0f, 0f, -1.15f, 0f, 270f, 0f, 0f, 0f, 1f, 0f,
@@ -95,15 +107,20 @@ private fun measured(file: File, count: Int, measure: (Int) -> Pair<Int, Int>): 
         val sizes = kept.readLines().mapNotNull { l -> l.split(' ').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 }?.let { it[0] to it[1] } }
         if (sizes.size == count) return sizes
     }
-    return List(count, measure).also { all -> if (count > 20) kept.writeText(all.joinToString("\n") { "${it.first} ${it.second}" }) }
+    return List(count, measure).also { all ->
+        if (count > 20) try { SafeFile.write(kept, all.joinToString("\n") { "${it.first} ${it.second}" }) } catch (e: IOException) { } // A full disk. Measure again next time.
+    }
 }
 
 class PdfPages(file: File) : Pages {
     private val pdf = PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY))
-    override val shapes = measured(file, pdf.pageCount) { i -> pdf.openPage(i).use { it.width to it.height } }.map { (w, h) -> w.toFloat() / h.coerceAtLeast(1) }
+    override val shapes = measured(file, pdf.pageCount) { i ->
+        // One damaged page shouldn't keep the rest of the book closed. It shows as an empty sheet.
+        try { pdf.openPage(i).use { it.width to it.height } } catch (e: RuntimeException) { 210 to 297 } catch (e: IOException) { 210 to 297 }
+    }.map { (w, h) -> shape(w, h) }
 
     override fun draw(page: Int, width: Int): Bitmap {
-        val w = minOf(width, sqrt(MAX_PIXELS * shapes[page]).toInt())
+        val w = minOf(width, sqrt(MAX_PIXELS * shapes[page]).toInt()).coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(w, (w / shapes[page]).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(Color.WHITE)
         pdf.openPage(page).use { it.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY) }
@@ -133,7 +150,7 @@ class PicturePages(file: File, private val sources: List<() -> InputStream>, pri
             try { sources[i]().use { BitmapFactory.decodeStream(it, null, o) } } catch (e: IOException) { o.outWidth = 0 }
         }.let { it.outWidth to it.outHeight }
     }
-    override val shapes = sizes.map { (w, h) -> if (w > 0 && h > 0) w.toFloat() / h else 1f }
+    override val shapes = sizes.map { (w, h) -> if (w > 0 && h > 0) shape(w, h) else 1f }
 
     override fun draw(page: Int, width: Int): Bitmap? {
         val (w, h) = sizes[page]
@@ -243,6 +260,7 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
     }
 
     var zoom by remember { mutableFloatStateOf(1f) }
+    var most by remember { mutableFloatStateOf(8f) }
     val details = remember(open) { mutableStateMapOf<Int, Detail>() }
     /** Draw whole pages at every zoom, because this file's pages can't be drawn in parts. */
     var whole by remember(open) { mutableStateOf(false) }
@@ -267,15 +285,27 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
         }
     }
 
+    /** Zooms to [to] and keeps the point at [centre] where it is. */
+    fun zoomTo(to: Float, centre: Offset) {
+        val before = zoom
+        zoom = to.coerceIn(1f, most)
+        val grown = zoom / before
+        if (grown != 1f && centre.x.isFinite()) closer.launch {
+            withFrameNanos {} // The page has to grow before it can scroll that far.
+            across.scrollTo(((across.value + centre.x) * grown - centre.x).toInt())
+            list.scrollToItem(list.firstVisibleItemIndex, ((list.firstVisibleItemScrollOffset + centre.y) * grown - centre.y).toInt().coerceAtLeast(0))
+        }
+    }
+
     BoxWithConstraints(
-        Modifier.fillMaxSize().pointerInput(Unit) {
+        Modifier.fillMaxSize().pointerInput(open) {
             awaitEachGesture {
                 awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
                 do {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     if (event.changes.count { it.pressed } >= 2) {
                         val before = zoom
-                        zoom = (zoom * event.calculateZoom()).coerceIn(1f, 8f)
+                        zoom = (zoom * event.calculateZoom()).coerceIn(1f, most)
                         val grown = zoom / before
                         val centre = event.calculateCentroid(useCurrent = false)
                         // Keep the point between the fingers where it is.
@@ -290,10 +320,11 @@ fun PageReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
                     }
                 } while (event.changes.any { it.pressed })
             }
-        }.pointerInput(Unit) { detectTapGestures(onDoubleTap = { if (!state.markup.on) zoom = if (zoom > 1.1f) 1f else 2.5f }) { if (!state.markup.on) onTap() } },
+        }.pointerInput(open) { detectTapGestures(onDoubleTap = { if (!state.markup.on) zoomTo(if (zoom > 1.1f) 1f else 2.5f, it) }) { if (!state.markup.on) onTap() } },
     ) {
         val width = maxWidth * zoom
         val pixels = with(LocalDensity.current) { maxWidth.toPx() }
+        LaunchedEffect(open, pixels) { most = mostZoom(pixels, open.shapes); zoom = zoom.coerceAtMost(most) }
         // Redraw in steps, so a pinch does not redraw the page on every frame.
         val sharpness = if (zoom <= 1.05f) 1f else if (zoom <= 2f || !whole) 2f else if (zoom <= 4f) 4f else 8f
         val high = with(LocalDensity.current) { maxHeight.toPx() }

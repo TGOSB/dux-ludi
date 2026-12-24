@@ -56,6 +56,8 @@ fun TextReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
             }
         } catch (e: IOException) {
             state.error = tr("This guide's file could not be read.")
+        } catch (e: OutOfMemoryError) { // Hundreds of megabytes of text. Without this the app would close.
+            state.error = tr("This guide's file could not be read.")
         }
     }
     val loaded = text
