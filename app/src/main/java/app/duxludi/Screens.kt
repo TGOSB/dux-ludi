@@ -1,6 +1,7 @@
 package app.duxludi
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.Context
 import android.content.Intent
@@ -23,6 +24,20 @@ object Screens {
 
     fun smallest(c: Context): Int? =
         all(c).takeIf { it.size > 1 }?.minByOrNull { it.mode.physicalWidth * it.mode.physicalHeight }?.displayId
+
+    /** Brings back a window that is open on [displayId] already. Returns false if there is none. */
+    fun show(a: Activity, displayId: Int): Boolean {
+        val there = windows.lastOrNull { it !== a && !it.isFinishing && !it.isDestroyed && current(it) == displayId } ?: return false
+        val task = a.getSystemService(ActivityManager::class.java).appTasks.firstOrNull {
+            @Suppress("DEPRECATION")
+            it.taskInfo?.id == there.taskId
+        } ?: return false
+        task.moveToFront()
+        return true
+    }
+
+    /** Every open window of the app. */
+    val windows = mutableListOf<Activity>()
 
     /** Opens a window of the app on [displayId], showing the given guide or game. Returns false if the device refuses. */
     fun open(a: Activity, displayId: Int, guideId: String? = null, gameId: String? = null, beside: Boolean = false): Boolean {

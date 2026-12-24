@@ -13,7 +13,7 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Keeps links to wikis and other pages next to your guides
 - Shows Reddit's r/SBCGaming Game of the Month, and adds the game to your library
 - Shows your RetroAchievements progress beside your guides
-- Finds and downloads scanned manuals from the Internet Archive
+- Finds scanned manuals at the Internet Archive for more than 50 systems, and can get them for all your games at once
 - Translates text and web guides on the device, and can keep the translation as its own guide
 - Answers questions from the open guide, with your own Claude key or a model on your own computer. Claude can also
   search the web if you turn that on
@@ -32,6 +32,8 @@ Dux Ludi has no server and no statistics of its own. It goes online when you bro
 the Game of the Month, and for the parts you use or turn on:
 
 - **Covers** come from RetroArch's collection. GitHub gets the system you choose and jsDelivr the covers you are shown.
+  ScreenScraper is a second source once you type in a developer ID, which it gives out on its forum. It gets the game's
+  name and the passwords you typed.
 - **Check for updates** asks GitHub for the newest release. That happens only when you press it, or twice a day if you turn on
   automatic downloads. Installing always asks first.
 - **RetroAchievements** gets your user name and key.

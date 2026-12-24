@@ -240,6 +240,7 @@ fun AllManualsScreen(app: MainActivity) {
             val size = chosen.sumOf { it.choice!!.bytes } / 1_000_000
             Text(
                 if (ManualRun.job != null) tr("Saving {0} of {1}", found.count { it.state == ManualRun.State.SAVED } + 1, found.count { it.choice != null })
+                else if (chosen.isEmpty() && found.any { it.state == ManualRun.State.SAVED }) tr("{0} manuals saved", found.count { it.state == ManualRun.State.SAVED })
                 else tr("{0} manuals chosen, about {1} MB", chosen.size, size.coerceAtLeast(1)),
                 Modifier.weight(1f), color = quiet,
             )
