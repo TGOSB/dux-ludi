@@ -101,6 +101,8 @@ object Library {
         if (::root.isInitialized) return
         root = context.applicationContext.filesDir
         read()
+        val now = System.currentTimeMillis()
+        writer.execute { SafeFile.clearLeftovers(File(root, "guides"), now) }
     }
 
     fun guideDir(id: String) = File(root, "guides/$id").apply { mkdirs() }

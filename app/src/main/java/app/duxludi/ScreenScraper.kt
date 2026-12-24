@@ -107,7 +107,7 @@ object ScreenScraper {
             val address = picture.optString("url")
             if (!address.startsWith("https://") || name.startsWith("ZZZ(notgame)")) return@mapNotNull null
             Cover(game.optString("id") + "-" + picture.optString("region"), name, game.optJSONObject("systeme")?.optString("text").orEmpty(), address)
-        }
+        }.distinctBy { it.id } // A list on screen can't hold the same one twice.
     }
 
     private fun rank(region: String) = REGIONS.indexOf(region).let { if (it < 0) REGIONS.size else it }

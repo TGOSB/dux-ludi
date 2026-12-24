@@ -397,5 +397,6 @@
  "{0}'s record of games isn't in that folder. Pick the folder called {1}.": "El registro de juegos de {0} no está en esa carpeta. Elige la carpeta llamada {1}.",
  "{0}, {1} of {2}": "{0}, {1} de {2}",
  "{0}, {1} of {2}, {3} of {4} points": "{0}, {1} de {2}, {3} de {4} puntos",
- "{0}. Showing the last saved progress.": "{0}. Se muestra el último progreso guardado."
+ "{0}. Showing the last saved progress.": "{0}. Se muestra el último progreso guardado.",
+ "There is no room left on this device": "No queda espacio en este dispositivo"
 }
