@@ -72,4 +72,28 @@ class DetectTest {
         assertEquals("Quit game", Detect.decide(now, false, null, old)!!.title)
         assertNull(Detect.decide(now + 100_000_000, false, null, old))
     }
+
+    @Test fun keepsNamesThatOnlyLookLikeFiles() {
+        assertNotEquals(Detect.key("Game Vol.1"), Detect.key("Game Vol.2"))
+        assertEquals("Pokemon Red/Blue", Detect.title("Pokemon Red/Blue"))
+        assertEquals("Puyo #2", Detect.title("/roms/Puyo #2 (Japan).sfc"))
+        assertEquals("Mario Kart 7", Detect.title("/roms/Mario Kart 7.3ds"))
+    }
+
+    @Test fun tellsGamesInOtherAlphabetsApart() {
+        assertNotEquals(Detect.key("ゼルダの伝説"), Detect.key("星のカービィ"))
+        assertNull(Detect.match("ゼルダの伝説", listOf(Game("1", "星のカービィ"))))
+        assertNull(Detect.match("!!!", listOf(Game("1", "???"))))
+    }
+
+    @Test fun seesTheWindowInFront() {
+        val w = Windows()
+        w.resumed("launcher", "Home")
+        w.paused("launcher", "Home")
+        w.resumed("com.retroarch", "Retro")
+        w.resumed("app.duxludi", "Main")
+        assertEquals("com.retroarch", w.front("app.duxludi"))
+        w.paused("com.retroarch", "Retro")
+        assertNull(w.front("app.duxludi"))
+    }
 }
