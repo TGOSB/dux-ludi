@@ -144,7 +144,7 @@ fun CoverScreen(app: MainActivity, gameId: String) {
             val file = File(app.cacheDir, "cover-" + Library.newId())
             val wrong = tryOnline { withContext(Dispatchers.IO) { Net.download(address, file) } }
             if (wrong == null) {
-                file.inputStream().use { Library.setCover(game, it) }
+                file.inputStream().use { Library.setCover(Library.game(gameId) ?: game, it) }
                 app.back()
             } else app.say(if (wrong.endsWith("404")) tr("There is no picture for that version. Try another.") else wrong)
             file.delete()

@@ -352,5 +352,6 @@
  "{0}'s record of games isn't in that folder. Pick the folder called {1}.": "L'elenco dei giochi di {0} non è in quella cartella. Scegli la cartella chiamata {1}.",
  "{0}, {1} of {2}": "{0}, {1} di {2}",
  "{0}, {1} of {2}, {3} of {4} points": "{0}, {1} di {2}, {3} di {4} punti",
- "{0}. Showing the last saved progress.": "{0}. Ecco gli ultimi progressi salvati."
+ "{0}. Showing the last saved progress.": "{0}. Ecco gli ultimi progressi salvati.",
+ "That key has characters that can't be in a key": "Questa chiave contiene caratteri che una chiave non può avere"
 }

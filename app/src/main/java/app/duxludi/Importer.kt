@@ -14,7 +14,7 @@ import java.util.zip.ZipFile
 object Importer {
     /** Runs off the main thread. The caller adds the returned guide to the library. */
     fun fromUri(context: Context, uri: Uri, gameId: String): Guide {
-        val name = displayName(context, uri)
+        val name = try { displayName(context, uri) } catch (e: RuntimeException) { "Guide" }
         val id = Library.newId()
         val dir = Library.guideDir(id)
         val raw = File(dir, "import")
@@ -24,7 +24,11 @@ object Importer {
             return fromFile(raw, name, context.contentResolver.getType(uri), id, gameId)
         } catch (e: Exception) {
             dir.deleteRecursively()
-            throw e
+            // Other apps' files fail in many ways, and none of them should close this one.
+            throw if (e is IOException || e is SecurityException) e else IOException(tr("Could not open {0}", name), e)
+        } catch (e: OutOfMemoryError) {
+            dir.deleteRecursively()
+            throw IOException(tr("Could not open {0}", name), e)
         }
     }
 
@@ -60,8 +64,25 @@ object Importer {
             else -> Kind.TEXT to "guide.txt"
         }
         val target = File(raw.parentFile, file)
+        if (kind == Kind.HTML) toUtf8(raw)
         if (!raw.renameTo(target)) throw IOException(tr("Could not save {0}", name))
         return Guide(id, gameId, title, kind, file, source)
+    }
+
+    /** The reader takes every page as UTF-8, and old pages often aren't. */
+    private fun toUtf8(page: File) {
+        val bytes = page.readBytes()
+        val text = decodePage(bytes)
+        if (!text.toByteArray().contentEquals(bytes)) page.writeText(text)
+    }
+
+    fun decodePage(bytes: ByteArray): String {
+        val plain = TextGuide.decode(bytes)
+        // Text that is valid UTF-8 surely is UTF-8. For the rest, believe what the page says.
+        if (bytes.contentEquals(plain.toByteArray())) return plain
+        val named = Regex("""charset\s*=\s*["']?([\w-]+)""", RegexOption.IGNORE_CASE).find(bytes.copyOf(minOf(bytes.size, 4096)).toString(Charsets.ISO_8859_1))?.groupValues?.get(1) ?: return plain
+        if (named.startsWith("utf", true) || bytes.size > 1 && bytes[0] in listOf<Byte>(-1, -2) && bytes[1] in listOf<Byte>(-1, -2)) return plain
+        return try { bytes.toString(java.nio.charset.Charset.forName(named)) } catch (e: IllegalArgumentException) { plain }
     }
 
     private fun isImage(b: ByteArray): Boolean {

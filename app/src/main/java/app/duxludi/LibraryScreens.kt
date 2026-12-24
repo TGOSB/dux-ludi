@@ -46,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -278,7 +279,8 @@ fun LinkRow(title: String, detail: String, onClick: () -> Unit) {
 
 @Composable
 fun GameScreen(app: MainActivity, gameId: String) {
-    val game = Library.game(gameId) ?: return
+    // It may have been deleted in the window on the other screen.
+    val game = Library.game(gameId) ?: return LaunchedEffect(Unit) { app.back() }
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
@@ -291,8 +293,10 @@ fun GameScreen(app: MainActivity, gameId: String) {
     }
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) try {
-            app.contentResolver.openInputStream(uri)?.use { Library.setCover(game, it) }
+            app.contentResolver.openInputStream(uri)?.use { Library.setCover(Library.game(gameId) ?: game, it) }
         } catch (e: IOException) {
+            app.say(tr("That picture could not be read"))
+        } catch (e: SecurityException) {
             app.say(tr("That picture could not be read"))
         }
     }

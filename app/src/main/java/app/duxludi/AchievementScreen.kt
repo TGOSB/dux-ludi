@@ -126,7 +126,7 @@ private fun PickRetroGame(game: Game) {
     LaunchedEffect(game.id) {
         problem = tryOnline { Retro.loadPlayed(context) }
         loading = false
-        if (!game.retroAsk) Retro.match(game, Retro.played)?.let { Library.update(game.copy(retroId = it.id)) }
+        if (!game.retroAsk) Retro.match(game, Retro.played)?.let { Library.update((Library.game(game.id) ?: game).copy(retroId = it.id)) }
     }
     if (loading) return PanelNote(tr("Looking up {0}…", game.name))
     problem?.let { return PanelNote(it) }
