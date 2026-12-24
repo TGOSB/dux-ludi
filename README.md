@@ -14,6 +14,8 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Shows Reddit's r/SBCGaming Game of the Month, and adds the game to your library
 - Shows your RetroAchievements progress beside your guides
 - Finds and downloads scanned manuals from the Internet Archive
+- Shows what your own [RomM](https://romm.app) server knows about a game, and uses its covers, manuals and walkthroughs. It
+  never downloads the games
 - Translates text and web guides on the device, and can keep the translation as its own guide
 - Answers questions from the open guide, with your own Claude key or a model on your own computer. Claude can also
   search the web if you turn that on
@@ -35,6 +37,7 @@ the Game of the Month, and for the parts you use or turn on:
 - **Check for updates** asks GitHub for the newest release. That happens only when you press it, or twice a day if you turn on
   automatic downloads. Installing always asks first.
 - **RetroAchievements** gets your user name and key.
+- **RomM** is your own server. It gets the names of your games, and a token that only needs to read (`roms.read`).
 - **Answers** send your question and the closest parts of the guide to the service you chose.
 - **Translation** runs on the device with Google's ML Kit. It downloads languages from Google and
   [reports usage statistics](https://developers.google.com/ml-kit/android-data-disclosure) to Google, but not until you turn it on.
