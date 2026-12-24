@@ -110,7 +110,7 @@ fun HomeScreen(app: MainActivity) {
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(if (s.rows) 4.dp else 14.dp),
             ) {
                 last?.let { g ->
-                    item(key = "last", span = { GridItemSpan(maxLineSpan) }) { GuideRow(app, g, Library.game(g.gameId)?.name) }
+                    item(key = "last", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(bottom = if (s.rows) 8.dp else 0.dp)) { GuideRow(app, g, Library.game(g.gameId)?.name) } }
                 }
                 items(games, key = { it.id }) { if (s.rows) GameRow(it) { app.go(Place.OfGame(it.id)) } else GameTile(it) { app.go(Place.OfGame(it.id)) } }
             }
@@ -465,6 +465,7 @@ fun PreferencesScreen(app: MainActivity) {
                 app.say(try {
                     val index = withContext(Dispatchers.IO) { (app.contentResolver.openInputStream(uri) ?: throw IOException()).use { Library.unpack(it) } }
                     Library.adopt(index)
+                    Lang.use(app, Library.settings.language)
                     tr("Library restored")
                 } catch (e: IOException) { tr("The backup could not be read") }
                 catch (e: IllegalArgumentException) { e.message ?: tr("This file is not a Dux Ludi backup") }

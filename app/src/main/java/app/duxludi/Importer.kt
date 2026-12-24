@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Xml
 import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserException
 import java.io.File
 import java.io.IOException
 import java.util.zip.ZipFile
@@ -37,12 +38,20 @@ object Importer {
         val (kind, file) = when {
             text.startsWith("%pdf") -> Kind.PDF to "guide.pdf"
             isZip && (extension == "xlsx" || mime?.contains("spreadsheetml") == true) -> {
-                val html = ZipFile(raw).use { Spreadsheet.toHtml(it) }
+                val html = try {
+                    ZipFile(raw).use { Spreadsheet.toHtml(it) }
+                } catch (e: XmlPullParserException) {
+                    throw IOException(tr("{0} is damaged", name), e)
+                }
                 File(raw.parentFile, "index.html").writeText(html)
                 raw.delete()
                 return Guide(id, gameId, title, Kind.HTML, "index.html", source)
             }
-            isZip -> Kind.COMIC to "guide.cbz"
+            isZip -> {
+                // Word files and e-books are ZIP files too, but they aren't books of pictures.
+                if (extension in setOf("docx", "pptx", "odt", "epub", "apk", "jar") || !PicturePages.hasPictures(raw)) throw IOException(tr("{0} is not a kind of file Dux Ludi can read", name))
+                Kind.COMIC to "guide.cbz"
+            }
             isImage(head) -> Kind.IMAGE to "guide.img"
             extension in setOf("html", "htm", "xhtml") || mime == "text/html" ||
                 text.startsWith("<!doctype html") || text.startsWith("<html") -> Kind.HTML to "index.html"

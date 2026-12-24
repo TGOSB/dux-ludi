@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -179,7 +180,13 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null) {
                 }
                 if (pages.isEmpty()) { app.say(stopped ?: tr("There was nothing to save on this page")); return@launch }
                 saving = tr("Downloading pictures")
-                val (guide, missed) = withContext(Dispatchers.IO) { Saver.save(pages, gameId, agent) }
+                val id = Library.newId()
+                val (guide, missed) = try {
+                    withContext(Dispatchers.IO) { Saver.save(pages, gameId, agent, id) }
+                } catch (e: CancellationException) {
+                    Library.guideDir(id).deleteRecursively()
+                    throw e
+                }
                 Library.add(guide)
                 latest = guide.id
                 app.say(listOfNotNull(
@@ -298,6 +305,9 @@ private suspend fun saveFile(app: MainActivity, url: String, name: String, agent
         }
         Library.add(guide)
         app.say(tr("Saved \"{0}\"", guide.title))
+    } catch (e: CancellationException) {
+        Library.guideDir(id).deleteRecursively()
+        throw e
     } catch (e: IOException) {
         withContext(Dispatchers.IO) { Library.guideDir(id).deleteRecursively() }
         app.say(tr("{0} could not be downloaded: {1}", name, e.message))

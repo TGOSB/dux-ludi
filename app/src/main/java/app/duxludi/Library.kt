@@ -131,6 +131,19 @@ object Library {
 
     fun addLink(gameId: String, title: String, address: String) = add(Guide(newId(), gameId, title, Kind.LINK, "", address))
 
+    /** Keeps a translation of [guide] as a guide of its own, with any pictures. [write] fills in the main file. Blocks. */
+    private fun copyOf(guide: Guide, id: String, file: String, write: (File) -> Unit) {
+        val to = guideDir(id)
+        guideDir(guide.id).walkTopDown().filter { it.isFile && it.name != guide.file }.forEach { it.copyTo(File(to, it.relativeTo(guideDir(guide.id)).path)) }
+        write(File(to, file))
+    }
+
+    suspend fun addCopy(guide: Guide, language: String, file: String, write: (File) -> Unit): Guide {
+        val id = newId()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { copyOf(guide, id, file, write) }
+        return guide.copy(id = id, title = "${guide.title} ($language)", file = file, position = 0f, progress = 0f, opened = 0, bookmarks = emptyList(), translateTo = null).also { add(it) }
+    }
+
     fun setCover(game: Game, input: InputStream) {
         val name = newId()
         val file = File(root, "covers/$name").apply { parentFile?.mkdirs() }

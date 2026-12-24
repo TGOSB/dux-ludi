@@ -12,6 +12,7 @@ import android.os.Process
 import android.provider.DocumentsContract
 import org.json.JSONException
 import org.json.JSONObject
+import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.text.ParsePosition
@@ -140,7 +141,13 @@ object Watcher {
             try {
                 val time = c.contentResolver.query(uri, arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)
                     ?.use { if (it.moveToFirst()) it.getLong(0) else null } ?: continue
-                val bytes = c.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: continue
+                // This runs every few seconds, and launch logs grow, so read only the end. RetroArch's history fits whole.
+                val bytes = c.contentResolver.openFileDescriptor(uri, "r")?.use { d ->
+                    FileInputStream(d.fileDescriptor).use { s ->
+                        if (files === COCOON) s.channel.position((s.channel.size() - 200_000).coerceAtLeast(0))
+                        s.readBytes()
+                    }
+                } ?: continue
                 return bytes.toString(Charsets.UTF_8) to time
             } catch (e: FileNotFoundException) {
                 continue
@@ -155,12 +162,19 @@ object Watcher {
         return null
     }
 
+    /** Windows in front, the latest last, as of the event at [readUpTo]. */
+    private val open = linkedMapOf<Pair<String, String?>, Long>()
+    private var readUpTo = 0L
+
+    @Synchronized
     private fun front(c: Context): Front? {
         val now = System.currentTimeMillis()
-        val events = c.getSystemService(UsageStatsManager::class.java).queryEvents(now - 12 * 60 * 60 * 1000L, now) ?: return null
-        val open = linkedMapOf<Pair<String, String?>, Long>()
+        if (readUpTo > now) { open.clear(); readUpTo = 0 } // The clock was set back.
+        // Half a day of events takes a while to read, so after the first time only read the new ones.
+        val events = c.getSystemService(UsageStatsManager::class.java).queryEvents(maxOf(readUpTo, now - 12 * 60 * 60 * 1000L), now) ?: return null
         val event = UsageEvents.Event()
         while (events.getNextEvent(event)) {
+            readUpTo = maxOf(readUpTo, event.timeStamp)
             val id = event.packageName to event.className
             when (event.eventType) {
                 UsageEvents.Event.ACTIVITY_RESUMED -> { open.remove(id); open[id] = event.timeStamp }

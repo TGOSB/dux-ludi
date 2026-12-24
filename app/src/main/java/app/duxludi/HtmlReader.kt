@@ -138,12 +138,26 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
             val texts = JSONArray(web.run(PAGE_TEXTS) ?: "[]")
             val first = web.run(PAGE_FIRST_VISIBLE)?.toIntOrNull() ?: 0
             // From the spot being read to the end, then the part above it.
+            val finished = kotlinx.coroutines.CompletableDeferred<Unit>()
+            var done = 0
+            state.saveCopy = {
+                while (!finished.isCompleted) {
+                    state.notice = tr("Translating, {0}%", done * 100 / texts.length().coerceAtLeast(1))
+                    kotlinx.coroutines.delay(500)
+                }
+                val page = web.run(PAGE_WHOLE).orEmpty()
+                if (page.isEmpty()) throw java.io.IOException(tr("This page could not be read"))
+                Library.addCopy(guide, Lang.nameOf(interpreter.to), guide.file) { it.writeText(page) }
+            }
             for (group in ((first until texts.length()) + (0 until first)).chunked(12)) {
                 val put = JSONArray(group.map { JSONArray().put(it).put(interpreter.translate(texts.getString(it))) })
                 web.run("duxPut($put)")
+                done += group.size
             }
+            finished.complete(Unit)
             kotlinx.coroutines.awaitCancellation()
         } finally {
+            state.saveCopy = null
             if (!gone) web.evaluateJavascript("window.duxNodes && duxNodes.forEach(x => { x.n.textContent = x.o })", null)
         }
     }
@@ -159,6 +173,12 @@ const val PAGE_TEXTS = """(() => {
     window.duxPut = all => all.forEach(([i, t]) => {
         const x = duxNodes[i]; x.n.textContent = x.o.match(/^\s*/)[0] + t.trim() + x.o.match(/\s*${'$'}/)[0]; });
     return JSON.stringify(duxNodes.map(x => x.o.trim().replace(/\s+/g, ' '))); })()"""
+
+/** The page as it stands, without the style this app adds. */
+const val PAGE_WHOLE = """(() => {
+    const page = document.documentElement.cloneNode(true);
+    page.querySelector('#dux-style')?.remove();
+    return '<!doctype html>' + page.outerHTML; })()"""
 
 const val PAGE_FIRST_VISIBLE = """String(Math.max(0, duxNodes.findIndex(x => x.n.parentElement.getBoundingClientRect().bottom > 0)))"""
 

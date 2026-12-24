@@ -60,9 +60,8 @@ object GuideAddress {
 
 object Saver {
     /** Builds a guide from the captured pages and downloads its pictures. Runs off the main thread. Returns it with the number of pictures missed. */
-    fun save(pages: List<Capture>, gameId: String, agent: String): Pair<Guide, Int> {
+    fun save(pages: List<Capture>, gameId: String, agent: String, id: String = Library.newId()): Pair<Guide, Int> {
         val first = pages.first()
-        val id = Library.newId()
         val dir = Library.guideDir(id)
         try {
             if (pages.all { it.kind == "text" }) {

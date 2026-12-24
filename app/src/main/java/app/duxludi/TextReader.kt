@@ -66,6 +66,17 @@ fun TextReader(guide: Guide, state: ReaderState, onTap: () -> Unit) {
     LaunchedEffect(loaded) { state.contents = loaded.sections.map { Entry(it.title, it.level, it.line.toFloat()) } }
     LaunchedEffect(loaded) { state.passages = { withContext(Dispatchers.Default) { Ask.passages(loaded) } } }
     val interpreter = rememberInterpreter(guide, state, remember(loaded) { loaded.reflowed.filter { it.type == Block.Type.PARAGRAPH }.drop(3).take(40).joinToString(" ") { it.text } })
+    LaunchedEffect(interpreter) {
+        state.saveCopy = interpreter?.let { i ->
+            {
+                val translated = TextGuide.write(loaded.reflowed.mapIndexed { n, b ->
+                    if (n % 10 == 0) state.notice = tr("Translating, {0}%", n * 100 / loaded.reflowed.size)
+                    if (b.type == Block.Type.FIXED) b else b.copy(text = i.translate(b.text))
+                })
+                Library.addCopy(guide, Lang.nameOf(i.to), "guide.txt") { it.writeText(translated) }
+            }
+        }
+    }
     // A fresh list per layout, opened at the line that was being read.
     androidx.compose.runtime.key(guide.reflow) { Lines(guide, loaded, state, interpreter, onTap) }
 }
@@ -75,10 +86,8 @@ private fun Lines(guide: Guide, text: TextGuide, state: ReaderState, interpreter
     val blocks = if (guide.reflow) text.reflowed else text.original
     fun indexOf(line: Float): Int = blocks.indexOfLast { it.line <= line.toInt() }.coerceAtLeast(0)
     val list = rememberLazyListState(remember { indexOf(state.position) })
-    var query by remember { mutableStateOf("") }
-    val hits = remember(query, blocks) {
-        if (query.isEmpty()) emptyList() else blocks.indices.filter { blocks[it].text.contains(query, ignoreCase = true) }
-    }
+    var query by remember { mutableStateOf(state.sought) }
+    var hits by remember { mutableStateOf(emptyList<Int>()) }
 
     LaunchedEffect(blocks) {
         state.scroll = { list.animateScrollBy(it * list.layoutInfo.viewportSize.height) }
@@ -90,7 +99,8 @@ private fun Lines(guide: Guide, text: TextGuide, state: ReaderState, interpreter
             state.progress = if (more) state.position / text.lines.size else 1f
         }
     }
-    LaunchedEffect(hits) {
+    LaunchedEffect(query, blocks) {
+        hits = if (query.isEmpty()) emptyList() else withContext(Dispatchers.Default) { blocks.indices.filter { blocks[it].text.contains(query, ignoreCase = true) } }
         state.showMatch = { hits.getOrNull(it)?.let { i -> list.scrollToItem(i) } }
         state.matches = hits.size
         state.match = 0

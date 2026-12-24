@@ -99,4 +99,31 @@ Rope          15 gold     Lets you climb
         TextGuide("\r\n\r\n\t\n===\n").reflowed
         assertEquals(listOf("a", "b"), TextGuide("a\rb\r\n").lines)
     }
+
+    @Test fun cutsUpEndlessTablesAndLines() {
+        val table = TextGuide((1..5000).joinToString("\n") { "| item $it | cost | 100 | shop |" })
+        assertEquals(true, table.reflowed.all { it.lineCount <= 120 } && table.reflowed.sumOf { it.lineCount } == 5000)
+        val oneLine = TextGuide("word ".repeat(100_000))
+        assertEquals(true, oneLine.lines.all { it.length <= 2000 } && oneLine.reflowed.all { it.text.length < 5000 })
+        assertEquals("word ".repeat(100_000).trim(), oneLine.lines.joinToString(" "))
+    }
+
+    @Test fun writesBlocksThatReadBackTheSame() {
+        val text = "1. The Mill\n===========\n\n" + "Take the east stairs and follow the corridor until it splits near the well. ".repeat(4).chunked(76).joinToString("\n") { it.trim() } +
+            "\n\n- Bring a lantern\n- Save often\n\n| a | b |\n| c | d |\n\n2. The Well\n===========\n\nGo down."
+        val first = TextGuide(text).reflowed
+        val again = TextGuide(TextGuide.write(first)).reflowed
+        assertEquals(first.map { it.type to it.text }, again.map { it.type to it.text })
+    }
+
+    @Test fun opensHugeGuidesQuickly() {
+        val part = "4.2 Sunken Library\n==================\n\nFrom the save point, take the east stairs and follow the corridor until it\nsplits. The left path holds a chest.\n\n| Sword | 100 | 5 |\n| Shield | 80 | 9 |\n\n"
+        val text = part.repeat(8_000_000 / part.length)
+        val start = System.nanoTime()
+        val guide = TextGuide(text)
+        val blocks = guide.reflowed.size
+        val seconds = (System.nanoTime() - start) / 1e9
+        println("SPEED 8 MB: $blocks blocks in $seconds s")
+        assertEquals("$seconds s", true, seconds < 15)
+    }
 }

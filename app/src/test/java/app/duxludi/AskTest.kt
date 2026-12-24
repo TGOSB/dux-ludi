@@ -34,9 +34,19 @@ class AskTest {
         assertEquals(listOf(p[1], p[0]), Ask.cited("Go left [2]. Then up [1, 2]. Ignore [9].", p))
     }
 
+    private fun parts(json: String) = org.json.JSONArray(json).let { a -> List(a.length()) { a.getJSONObject(it) } }
+
     @Test fun readsClaudesAnswer() {
-        assertEquals("Go left [1].", Ask.readClaude("""{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":""},{"type":"text","text":"Go left [1]."}]}"""))
-        assertThrows(IOException::class.java) { Ask.readClaude("""{"stop_reason":"refusal","content":[]}""") }
+        assertEquals(Reply("Go left [1]."), Ask.readClaude(parts("""[{"type":"thinking","thinking":""},{"type":"text","text":"Go left [1]."}]""")))
+        assertThrows(IOException::class.java) { Ask.readClaude(emptyList()) }
+    }
+
+    @Test fun readsAnswersFromTheWeb() {
+        val reply = Ask.readClaude(parts("""[{"type":"text","text":"I'll search."},{"type":"server_tool_use","id":"a","name":"web_search","input":{"query":"x"}},
+            {"type":"web_search_tool_result","tool_use_id":"a","content":[]},{"type":"text","text":"From the web: "},
+            {"type":"text","text":"use the hookshot.","citations":[{"type":"web_search_result_location","url":"https://e.org/a","title":"A guide"},
+            {"type":"web_search_result_location","url":"https://e.org/a","title":"A guide"},{"type":"web_search_result_location","url":"javascript:x","title":"No"}]}]"""))
+        assertEquals(Reply("From the web: use the hookshot.", listOf(WebLink("A guide", "https://e.org/a"))), reply)
     }
 
     @Test fun completesServerAddresses() {

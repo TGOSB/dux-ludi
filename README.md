@@ -14,8 +14,9 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Shows Reddit's r/SBCGaming Game of the Month, and adds the game to your library
 - Shows your RetroAchievements progress beside your guides
 - Finds and downloads scanned manuals from the Internet Archive
-- Translates text and web guides on the device
-- Answers questions from the open guide, with your own Claude key or a model on your own computer
+- Translates text and web guides on the device, and can keep the translation as its own guide
+- Answers questions from the open guide, with your own Claude key or a model on your own computer. Claude can also
+  search the web if you turn that on
 - Saves guides from the web for reading offline, including guides spread over several pages
 - Opens two guides side by side in their own windows
 - Opens on the smaller screen, and leaves the controller with the game while you read

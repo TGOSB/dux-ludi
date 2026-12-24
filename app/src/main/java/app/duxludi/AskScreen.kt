@@ -95,6 +95,8 @@ fun AskPanel(state: ReaderState, guide: Guide, app: MainActivity) {
             answer.sources.forEach { s ->
                 TextButton({ state.jump(s.position); state.panel = ReaderState.Panel.None }) { Text(s.title, maxLines = 1) }
             }
+            if (answer.links.isNotEmpty()) Text(tr("From the web"), Modifier.padding(top = 4.dp), color = quiet, fontSize = 13.sp)
+            answer.links.forEach { l -> TextButton({ app.browse(l.address) }) { Text(l.title, maxLines = 1) } }
         }
     }
 }
@@ -105,6 +107,7 @@ fun AnswerSetupScreen(app: MainActivity) {
     var claude by remember { mutableStateOf(saved(Ask.PROVIDER) != "other") }
     var key by remember { mutableStateOf(saved(Ask.CLAUDE_KEY)) }
     var model by remember { mutableStateOf(saved(Ask.CLAUDE_MODEL).ifEmpty { Ask.CLAUDE_MODELS.keys.first() }) }
+    var web by remember { mutableStateOf(saved(Ask.CLAUDE_WEB) == "yes") }
     var address by remember { mutableStateOf(saved(Ask.OTHER_ADDRESS)) }
     var otherKey by remember { mutableStateOf(saved(Ask.OTHER_KEY)) }
     var otherModel by remember { mutableStateOf(saved(Ask.OTHER_MODEL)) }
@@ -123,7 +126,7 @@ fun AnswerSetupScreen(app: MainActivity) {
         }
         busy = false
         if (problem == null) {
-            if (claude) Accounts.set(app, Ask.PROVIDER to "claude", Ask.CLAUDE_KEY to key, Ask.CLAUDE_MODEL to model)
+            if (claude) Accounts.set(app, Ask.PROVIDER to "claude", Ask.CLAUDE_KEY to key, Ask.CLAUDE_MODEL to model, Ask.CLAUDE_WEB to if (web) "yes" else "")
             else Accounts.set(app, Ask.PROVIDER to "other", Ask.OTHER_ADDRESS to address, Ask.OTHER_KEY to otherKey, Ask.OTHER_MODEL to otherModel)
             app.say(tr("Answers are ready"))
             app.back()
@@ -143,6 +146,7 @@ fun AnswerSetupScreen(app: MainActivity) {
                 Text(tr("Each question sends the closest parts of the guide, not all of it, and is billed to your Anthropic account. Opus costs a few cents a question, and Haiku far less."), color = quiet)
                 Secret(key, tr("Anthropic API key")) { key = it }
                 Choices(Ask.CLAUDE_MODELS.values.toList(), Ask.CLAUDE_MODELS.keys.indexOf(model)) { model = Ask.CLAUDE_MODELS.keys.elementAt(it) }
+                Toggle(tr("Search the web too"), tr("If the guide doesn't have the answer, Claude can search the web, up to three times a question. Anthropic charges about 1 cent a search."), web) { web = it }
                 TextButton({ app.browse("https://platform.claude.com/settings/keys") }) { Text(tr("Get a key")) }
             } else {
                 Text(tr("Works with Ollama, LM Studio and other servers with an OpenAI-style address. On your own computer it's free."), color = quiet)

@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +70,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
@@ -103,8 +105,12 @@ class ReaderState(private val scope: CoroutineScope, start: Guide) {
     var goTo: suspend (Float) -> Unit = {}
     /** Like [scroll], but at once, for following a stick. */
     var drift: suspend (Float) -> Unit = {}
-    var search: (String) -> Unit = {}
+    /** What to search for once the guide has loaded. */
+    var sought = ""
+    var search: (String) -> Unit = { sought = it }
     var showMatch: suspend (Int) -> Unit = {}
+    /** Saves the translation as its own guide. Null while there is no translation to save. */
+    var saveCopy by mutableStateOf<(suspend () -> Guide)?>(null)
     var passages: suspend () -> List<Passage> = { emptyList() }
 
     /** Runs [work] for as long as the guide is open, whichever panel shows. */
@@ -182,9 +188,11 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
             savePlace(guideId, state)
         }
     }
-    LaunchedEffect(state.position) {
-        delay(600)
-        savePlace(guideId, state)
+    LaunchedEffect(state) {
+        snapshotFlow { state.position }.collectLatest {
+            delay(600)
+            savePlace(guideId, state)
+        }
     }
     BackHandler(state.panelOpen || state.markup.on || state.picture != null) {
         if (state.picture != null) state.picture = null
@@ -375,7 +383,7 @@ private fun DisplayPanel(state: ReaderState, guide: Guide, app: MainActivity) = 
         }
         val font = guide.font ?: s.font
         Choices(FONTS.keys.toList(), FONTS.keys.indexOf(font)) { Library.update(guide.copy(font = FONTS.keys.elementAt(it))) }
-        TranslateSetting(guide)
+        TranslateSetting(guide, state, app)
     } else {
         Text(tr("Pinch to zoom."), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Toggle(tr("Dark pages"), tr("Turns white pages black. Pictures look like negatives."), guide.darkPages) { Library.update(guide.copy(darkPages = it)) }
@@ -423,7 +431,7 @@ private fun FullPicture(file: java.io.File, onClose: () -> Unit) {
 }
 
 @Composable
-private fun TranslateSetting(guide: Guide) {
+private fun TranslateSetting(guide: Guide, state: ReaderState, app: MainActivity) {
     var choosing by remember { mutableStateOf(false) }
     val to = guide.translateTo ?: Library.settings.translateTo ?: Interpreter.home()
     val name = Lang.nameOf(to)
@@ -432,6 +440,21 @@ private fun TranslateSetting(guide: Guide) {
         Box(Modifier.weight(1f)) { Toggle(tr("Translate to {0}", name), tr("Works on this device. Tables and maps stay as they are."), guide.translateTo != null) { set(if (it) to else null) } }
         TextButton({ choosing = true }) { Text(tr("Language")) }
     }
+    val copy = state.saveCopy
+    if (guide.translateTo != null && copy != null) TextButton({
+        state.saveCopy = null
+        state.panel = ReaderState.Panel.None
+        state.launch {
+            try {
+                app.say(tr("Saved \"{0}\"", copy().title))
+            } catch (e: java.io.IOException) {
+                app.say(tr("The guide could not be saved: {0}", e.message))
+            } finally {
+                state.notice = null
+                state.saveCopy = copy
+            }
+        }
+    }) { Text(tr("Save the translation as its own guide")) }
     if (choosing) AlertDialog(
         { choosing = false }, modifier = Modifier.dialogEdge(), title = { Text(tr("Translate to")) },
         text = {
