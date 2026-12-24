@@ -193,10 +193,16 @@ object ManualRun {
     /** Asks the person's RomM server about every game, one after another. Its manual comes first, and is chosen unless the person chose another. */
     suspend fun askRomm(app: MainActivity) {
         if (!Romm.connected(app)) return
+        var failed = 0
         for (row in rows.toList()) {
             if (row.choices.any { it.id == ROMM } || row.state == State.SAVED) continue
             val id = row.game.id
-            if (Library.game(id)?.rommId !in Romm.info) tryOnline { Romm.load(app, id) }?.let { return app.say(it) }
+            if (Library.game(id)?.rommId !in Romm.info) {
+                val problem = tryOnline { Romm.load(app, id) }
+                // One odd game shouldn't hide the manuals of the rest, but a server that is off should end this soon.
+                if (problem == null) failed = 0 else if (++failed == 3) return app.say(problem) else continue
+            }
+            if (row.choices.any { it.id == ROMM }) continue // The other window was faster.
             val manual = Romm.manualOf(id) ?: continue
             val hit = ManualHit(ROMM, manual.title, manual.bytes, ROMM, file = manual.path)
             val untouched = row.choice == row.listed.singleOrNull()

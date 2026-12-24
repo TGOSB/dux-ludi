@@ -26,4 +26,11 @@ class ImporterTest {
         assertFalse(Ask.isHomeIpv6(InetAddress.getByName("2606:4700::1").address))
         assertFalse(Ask.isHomeIpv6(InetAddress.getByName("192.168.1.2").address))
     }
+
+    @Test fun countsTailscaleAsHome() {
+        assertTrue(Ask.isLocal("100.101.2.3"))
+        assertTrue(Ask.isLocal("192.168.0.10"))
+        assertFalse(Ask.isLocal("100.20.2.3"))
+        assertFalse(Ask.isLocal("8.8.8.8"))
+    }
 }

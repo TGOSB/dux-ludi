@@ -107,7 +107,7 @@ fun AboutRow(app: MainActivity, game: Game) {
 
 @Composable
 fun AboutScreen(app: MainActivity, gameId: String) {
-    val game = Library.game(gameId) ?: return
+    val game = Library.game(gameId) ?: return LaunchedEffect(Unit) { app.back() }
     var loading by remember { mutableStateOf(true) }
     var problem by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(gameId, game.rommId) {
@@ -230,7 +230,7 @@ private fun About(app: MainActivity, game: Game, about: RommGame, problem: Strin
                 about.screenshots.take(8).forEach { WebPicture(Romm.url(server, it), Modifier.height(130.dp).aspectRatio(4f / 3).clip(RoundedCornerShape(6.dp))) }
             }
         }
-        if (about.cover.isNotEmpty() && game.cover != null) item {
+        if (about.cover.isNotEmpty()) item {
             OutlinedButton({ scope.launch { app.say(tryOnline { Romm.saveCover(app, game.id, about) } ?: tr("Cover changed")) } }) { Text(tr("Use this cover")) }
         }
     }

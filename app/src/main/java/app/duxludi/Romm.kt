@@ -1,5 +1,6 @@
 package app.duxludi
 
+import java.net.URL
 import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
 import kotlinx.coroutines.Dispatchers
@@ -47,15 +48,20 @@ object Romm {
     /** Finds the server and signs in with [secret], which is a pairing code or a whole token. Keeps both if they work. */
     suspend fun connect(c: Context, typed: String, secret: String) = withContext(Dispatchers.IO) {
         val address = findServer(typed)
+        // Without https, anyone on the way could read the code and the token.
+        if (address.startsWith("http://", true) && !Ask.isLocal(URL(address).host)) throw IOException(tr("Use an https address for a server on the internet"))
         val token = if (secret.trim().startsWith("rmm_")) secret.trim() else exchange(address, secret)
         call(address, token, "/api/roms?limit=1&$SHORT")
         Accounts.set(c, Accounts.ROMM_ADDRESS to address, Accounts.ROMM_TOKEN to token)
+        withContext(Dispatchers.Main) { forgetNumbers() } // A restored backup can hold another server's.
     }
+
+    /** Another server numbers its games differently. */
+    private fun forgetNumbers() = Library.games.filter { it.rommId != null || it.rommAsk }.forEach { Library.update(it.copy(rommId = null, rommAsk = false)) }
 
     fun disconnect(c: Context) {
         Accounts.set(c, Accounts.ROMM_ADDRESS to "", Accounts.ROMM_TOKEN to "")
-        // Another server numbers its games differently.
-        Library.games.filter { it.rommId != null || it.rommAsk }.forEach { Library.update(it.copy(rommId = null, rommAsk = false)) }
+        forgetNumbers()
         info.clear()
         folder(c).deleteRecursively()
     }
@@ -164,7 +170,11 @@ object Romm {
         info[id] = fresh
         val now = Library.game(gameId)?.takeIf { it.rommId == id } ?: return
         if (now.retroId == null && !now.retroAsk && fresh.retroId != null) Library.update(now.copy(retroId = fresh.retroId))
-        if (now.cover == null && fresh.cover.isNotEmpty()) saveCover(c, gameId, fresh)
+        if (now.cover == null && fresh.cover.isNotEmpty()) try {
+            saveCover(c, gameId, fresh)
+        } catch (e: IOException) {
+            // A missing picture shouldn't keep the information or the manual away. "Use this cover" says what is wrong.
+        }
     }
 
     /** Remembers that [gameId] is [found], and recognizes it by the name of its file from now on. */
