@@ -188,7 +188,10 @@ object Ask {
         }
     }
 
-    private fun isLocal(host: String) = InetAddress.getAllByName(host).all { it.isSiteLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress }
+    private fun isLocal(host: String) = InetAddress.getAllByName(host).all { it.isSiteLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || isHomeIpv6(it.address) }
+
+    /** Home networks use IPv6 addresses that start with fc or fd, which Java doesn't count as local. */
+    fun isHomeIpv6(address: ByteArray) = address.size == 16 && (address[0].toInt() and 0xFE) == 0xFC
 
     private fun explain(e: HttpProblem, who: String): String {
         val said = try {

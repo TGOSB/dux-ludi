@@ -97,6 +97,12 @@ object Updates {
     suspend fun fetch(c: Context, release: Release, progress: (Float) -> Unit): File = busy.withLock {
         withContext(Dispatchers.IO) {
             if (saved(c)?.version != release.version) {
+                // Android may clear the cache at any time. Then only a new check knows where the file is.
+                if (release.url.isEmpty()) {
+                    ready = null
+                    memory(c).edit().remove("checked").apply()
+                    throw IOException(tr("The download was damaged. Try again."))
+                }
                 memory(c).edit().remove("version").commit()
                 if (!download(c, release, progress).renameTo(kept(c))) throw IOException(tr("The download was damaged. Try again."))
                 memory(c).edit().putString("version", release.version).putString("notes", release.notes).commit()
@@ -140,13 +146,16 @@ object Updates {
             withContext(Dispatchers.IO) {
                 val installer = app.packageManager.packageInstaller
                 val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(app.packageName) })
-                installer.openSession(id).use { session ->
+                try { installer.openSession(id).use { session ->
                     session.openWrite("app", 0, apk.length()).use { out ->
                         apk.inputStream().use { it.copyTo(out) }
                         session.fsync(out)
                     }
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or if (android.os.Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
                     session.commit(PendingIntent.getBroadcast(app, id, Intent(action).setPackage(app.packageName), flags).intentSender)
+                } } catch (e: IOException) {
+                    installer.abandonSession(id) // Or the half-copied file stays on the device.
+                    throw e
                 }
             }
             return done.await()

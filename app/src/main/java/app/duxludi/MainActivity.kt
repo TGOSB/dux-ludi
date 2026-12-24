@@ -43,6 +43,7 @@ sealed interface Place {
     data class Tasks(val gameId: String) : Place
     data class Achievements(val gameId: String) : Place
     data class Manuals(val gameId: String) : Place
+    data object AllManuals : Place
     data object AnswerSetup : Place
     data class Web(val gameId: String, /** Where to start, for a saved link. */ val url: String? = null, /** Start at the preferred source. */ val preferred: Boolean = false) : Place
     data class Cover(val gameId: String) : Place
@@ -55,6 +56,9 @@ class MainActivity : ComponentActivity() {
 
     /** Files sent from another app, waiting for the person to pick a game. */
     var incoming by mutableStateOf<List<Uri>>(emptyList())
+
+    /** A web address sent from another app, waiting for the same. */
+    var sharedLink by mutableStateOf<String?>(null)
 
     /** The reader on screen, if any. Controller buttons go to it. */
     var reader: ReaderState? = null
@@ -91,7 +95,7 @@ class MainActivity : ComponentActivity() {
             val title = found?.title
             // Once per game, and only from the library or a page this opened, so it never pulls anyone out of a guide they chose.
             val free = places.last() == Place.Home || places.last() == openedByItself
-            if (title != null && title != followed && free && Library.settings.follow && incoming.isEmpty()) {
+            if (title != null && title != followed && free && Library.settings.follow && incoming.isEmpty() && sharedLink == null) {
                 followed = title
                 Detect.match(title, Library.games)?.let {
                     openGame(it)
@@ -106,7 +110,10 @@ class MainActivity : ComponentActivity() {
         super.onCreate(state)
         Library.load(this)
         Lang.use(this, Library.settings.language)
+        // The launcher can put a second copy on top of the one that is open already.
+        if (state == null && !isTaskRoot && intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return finish()
         if (state == null && movedToSmallScreen()) return
+        Screens.windows += this
         if (state == null) startAt(intent) else state.getString(Screens.GUIDE)?.let { goToGuide(it) }
 
         lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { watch() } }
@@ -143,13 +150,14 @@ class MainActivity : ComponentActivity() {
                         is Place.Tasks -> ChecklistScreen(this@MainActivity, place.gameId)
                         is Place.Achievements -> AchievementsScreen(this@MainActivity, place.gameId)
                         is Place.Manuals -> ManualScreen(this@MainActivity, place.gameId)
+                        Place.AllManuals -> AllManualsScreen(this@MainActivity)
                         Place.AnswerSetup -> AnswerSetupScreen(this@MainActivity)
                         is Place.Web -> WebScreen(this@MainActivity, place.gameId, place.url, place.preferred)
                         is Place.Cover -> CoverScreen(this@MainActivity, place.gameId)
                         Place.Monthly -> MonthlyScreen(this@MainActivity)
                         is Place.Reading -> ReaderScreen(this@MainActivity, place.guideId)
                     }
-                    if (incoming.isNotEmpty()) ChooseGame(this@MainActivity)
+                    if (incoming.isNotEmpty() || sharedLink != null) ChooseGame(this@MainActivity)
                   }
                 }
             }
@@ -167,7 +175,7 @@ class MainActivity : ComponentActivity() {
     private fun movedToSmallScreen(): Boolean {
         if (intent.action != Intent.ACTION_MAIN || intent.hasExtra(Screens.PLACED) || !Library.settings.smallScreenFirst) return false
         val target = Screens.smallest(this) ?: return false
-        if (target == Screens.current(this) || !Screens.open(this, target)) return false
+        if (target == Screens.current(this) || !Screens.show(this, target) && !Screens.open(this, target)) return false
         finishAndRemoveTask()
         return true
     }
@@ -178,8 +186,13 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_VIEW -> listOfNotNull(intent.data)
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             else -> emptyList()
-        }
+        }.filter { it.scheme == "content" } // A "file" address could point into this app's own storage, where the keys are.
+        sharedLink = linkIn(intent)
     }
+
+    /** Browsers share a page as text, sometimes with its title in front. */
+    private fun linkIn(intent: Intent) = if (intent.action != Intent.ACTION_SEND || incoming.isNotEmpty()) null
+        else Regex("https?://\\S+").find(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty())?.value
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -191,9 +204,20 @@ class MainActivity : ComponentActivity() {
         (places.last() as? Place.Reading)?.let { out.putString(Screens.GUIDE, it.guideId) }
     }
 
+    /** Another window gets the stick from here on, including the news that it was let go. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) reader?.stick(0f)
+    }
+
     override fun onStop() {
         super.onStop()
         Library.flush()
+    }
+
+    override fun onDestroy() {
+        Screens.windows -= this
+        super.onDestroy()
     }
 
     fun go(place: Place) { if (places.last() != place) places += place }
@@ -233,6 +257,7 @@ class MainActivity : ComponentActivity() {
     /** The sticks scroll the guide. Android turns stick movements nobody uses into arrow keys, so the lists work too. */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         val r = reader
+        if (r != null && (typing || r.panelOpen)) r.stick(0f)
         if (r != null && !typing && !r.panelOpen && places.last() is Place.Reading && event.isFromSource(InputDevice.SOURCE_JOYSTICK) && event.action == MotionEvent.ACTION_MOVE) {
             val right = event.getAxisValue(MotionEvent.AXIS_RZ)
             r.stick(if (abs(right) > 0.18f) right else event.getAxisValue(MotionEvent.AXIS_Y))
@@ -258,7 +283,9 @@ class MainActivity : ComponentActivity() {
                 else -> null
             }
             if (command != null) {
-                if (event.action == KeyEvent.ACTION_DOWN) command()
+                // Holding a button repeats it. That suits turning pages, but would open and close a panel over and over.
+                val repeats = event.keyCode !in setOf(KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_START)
+                if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || repeats)) command()
                 return true
             }
         }
