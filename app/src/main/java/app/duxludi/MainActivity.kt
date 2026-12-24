@@ -56,6 +56,9 @@ class MainActivity : ComponentActivity() {
     /** Files sent from another app, waiting for the person to pick a game. */
     var incoming by mutableStateOf<List<Uri>>(emptyList())
 
+    /** A web address sent from another app, waiting for the same. */
+    var sharedLink by mutableStateOf<String?>(null)
+
     /** The reader on screen, if any. Controller buttons go to it. */
     var reader: ReaderState? = null
 
@@ -91,7 +94,7 @@ class MainActivity : ComponentActivity() {
             val title = found?.title
             // Once per game, and only from the library or a page this opened, so it never pulls anyone out of a guide they chose.
             val free = places.last() == Place.Home || places.last() == openedByItself
-            if (title != null && title != followed && free && Library.settings.follow && incoming.isEmpty()) {
+            if (title != null && title != followed && free && Library.settings.follow && incoming.isEmpty() && sharedLink == null) {
                 followed = title
                 Detect.match(title, Library.games)?.let {
                     openGame(it)
@@ -152,7 +155,7 @@ class MainActivity : ComponentActivity() {
                         Place.Monthly -> MonthlyScreen(this@MainActivity)
                         is Place.Reading -> ReaderScreen(this@MainActivity, place.guideId)
                     }
-                    if (incoming.isNotEmpty()) ChooseGame(this@MainActivity)
+                    if (incoming.isNotEmpty() || sharedLink != null) ChooseGame(this@MainActivity)
                   }
                 }
             }
@@ -182,7 +185,12 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             else -> emptyList()
         }.filter { it.scheme == "content" } // A "file" address could point into this app's own storage, where the keys are.
+        sharedLink = linkIn(intent)
     }
+
+    /** Browsers share a page as text, sometimes with its title in front. */
+    private fun linkIn(intent: Intent) = if (intent.action != Intent.ACTION_SEND || incoming.isNotEmpty()) null
+        else Regex("https?://\\S+").find(intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty())?.value
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

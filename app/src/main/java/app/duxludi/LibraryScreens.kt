@@ -366,16 +366,19 @@ suspend fun importAll(app: MainActivity, uris: List<Uri>, gameId: String): Guide
 fun ChooseGame(app: MainActivity) {
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    fun cancel() { app.incoming = emptyList(); app.sharedLink = null }
     fun put(gameId: String) {
         val uris = app.incoming
-        app.incoming = emptyList()
+        val link = app.sharedLink
+        cancel()
+        if (link != null) return app.go(Place.Web(gameId, link))
         app.lifecycleScope.launch { importAll(app, uris, gameId)?.let { app.goToGuide(it.id) } }
     }
     if (adding) return NameDialog(tr("Add a game"), tr("Game name"), "", { adding = false }) { put(Library.addGame(it).id) }
     AlertDialog(
-        { app.incoming = emptyList() }, modifier = Modifier.dialogEdge(),
+        { cancel() }, modifier = Modifier.dialogEdge(),
         confirmButton = { TextButton({ adding = true }) { Text(tr("New game")) } },
-        dismissButton = { TextButton({ app.incoming = emptyList() }) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton({ cancel() }) { Text(tr("Cancel")) } },
         title = { Text(tr("Which game is this for?")) },
         text = {
             LazyColumn {
