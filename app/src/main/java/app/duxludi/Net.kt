@@ -36,6 +36,7 @@ object Net {
         doOutput = true
         readTimeout = 180_000 // Written answers take a while.
         setRequestProperty("Content-Type", "application/json")
+        instanceFollowRedirects = false // What is sent is for this server only.
         outputStream.use { it.write(body.toByteArray()) }
         read()
     }
@@ -62,11 +63,16 @@ object Net {
         }
     }
 
-    private fun open(url: String, headers: Map<String, String> = emptyMap()) = (URL(url).openConnection() as HttpURLConnection).apply {
+    private fun open(url: String, headers: Map<String, String> = emptyMap()) = (URL(url).openConnection() as? HttpURLConnection ?: throw IOException(tr("Unsupported address"))).apply {
         connectTimeout = 15_000
         readTimeout = 30_000
         setRequestProperty("User-Agent", "DuxLudi/${BuildConfig.VERSION_NAME} (Android)")
-        headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        if (headers.isNotEmpty()) instanceFollowRedirects = false // The key is for this server only.
+        try {
+            headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        } catch (e: IllegalArgumentException) { // A pasted key can hold signs that no request may carry.
+            throw IOException(tr("That key has characters that can't be in a key"))
+        }
     }
 
     private fun HttpURLConnection.read(): String = try {

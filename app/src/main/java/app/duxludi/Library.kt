@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
@@ -198,20 +199,33 @@ object Library {
     }
 
     private fun writeIndex(text: String) {
-        val temp = File(root, "library.json.new")
-        temp.writeText(text)
-        temp.renameTo(File(root, "library.json"))
+        val file = File(root, "library.json")
+        try {
+            // The one before stays as a spare, in case this one turns out unreadable.
+            if (file.length() > 0) file.copyTo(File(root, "library.json.old"), overwrite = true)
+            SafeFile.write(file, text)
+        } catch (e: IOException) {
+            // Usually a full disk. The last good copy is untouched, and the next change tries again.
+        }
     }
 
     private fun read() {
         val file = File(root, "library.json")
-        if (!file.exists()) return
-        try {
-            fromJson(JSONObject(file.readText()))
-        } catch (e: org.json.JSONException) {
-            // Keep the unreadable file instead of overwriting it with an empty library.
-            file.copyTo(File(root, "library-damaged-${System.currentTimeMillis()}.json"))
-        }
+        val spare = File(root, "library.json.old")
+        if (!file.exists() && !spare.exists()) return
+        if (load(file)) return
+        // Keep the unreadable file instead of overwriting it with an empty library.
+        if (file.exists()) file.copyTo(File(root, "library-damaged-${System.currentTimeMillis()}.json"))
+        load(spare)
+    }
+
+    private fun load(file: File): Boolean = try {
+        fromJson(JSONObject(file.readText()))
+        true
+    } catch (e: org.json.JSONException) {
+        false
+    } catch (e: IOException) {
+        false
     }
 
     private fun toJson() = JSONObject().apply {
@@ -252,7 +266,7 @@ object Library {
         }
         val newGuides = o.objects("guides").map {
             Guide(
-                it.getString("id"), it.getString("game"), it.getString("title"), Kind.valueOf(it.getString("kind")),
+                it.getString("id"), it.getString("game"), it.getString("title"), kindOf(it.getString("kind")),
                 it.getString("file"), it.text("source"), it.optDouble("position", 0.0).toFloat(),
                 it.optDouble("progress", 0.0).toFloat(), it.optLong("opened"),
                 if (it.has("textSize")) it.getInt("textSize") else null, it.text("font"), it.optBoolean("reflow", true),
@@ -281,6 +295,9 @@ object Library {
         settings = newSettings
     }
 
+    /** A backup from a later version may hold kinds this one doesn't know. */
+    private fun kindOf(name: String) = Kind.entries.firstOrNull { it.name == name } ?: throw org.json.JSONException("Unknown kind of guide: $name")
+
     private fun JSONObject.objects(key: String): List<JSONObject> =
         optJSONArray(key)?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty()
 
@@ -305,6 +322,15 @@ object Library {
     /** Unpacks a backup beside the current files and returns its index. Pass that to [adopt] on the main thread. */
     fun unpack(input: InputStream): String {
         val staging = File(root, "restore").apply { deleteRecursively(); mkdirs() }
+        try {
+            return unpack(input, staging)
+        } catch (e: Exception) {
+            staging.deleteRecursively() // Half a library takes up a lot of room.
+            throw e
+        }
+    }
+
+    private fun unpack(input: InputStream, staging: File): String {
         ZipInputStream(input.buffered()).use { zip ->
             generateSequence { zip.nextEntry }.filterNot { it.isDirectory }.forEach { entry ->
                 val target = File(staging, entry.name)
@@ -325,11 +351,16 @@ object Library {
         // Folder permissions belong to this install, not to the backup.
         settings = settings.copy(cocoonFolder = here.cocoonFolder, retroArchFolder = here.retroArchFolder)
         MarkStore.forgetAll()
+        val replaced = File(root, "replaced-${newId()}").apply { mkdirs() }
+        // Move the old files aside and delete them last, so that no moment has neither the old nor the new ones.
         for (folder in listOf("guides", "covers")) {
-            File(root, folder).deleteRecursively()
+            File(root, folder).renameTo(File(replaced, folder))
             File(root, "restore/$folder").renameTo(File(root, folder))
         }
-        File(root, "restore").deleteRecursively()
         flush()
+        writer.execute {
+            replaced.deleteRecursively()
+            File(root, "restore").deleteRecursively()
+        }
     }
 }

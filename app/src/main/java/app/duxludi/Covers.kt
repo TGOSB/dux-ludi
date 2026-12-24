@@ -15,6 +15,12 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -127,8 +133,17 @@ fun CoverScreen(app: MainActivity, gameId: String) {
     var problem by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val focus = LocalFocusManager.current
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
 
+    /** ScreenScraper counts every search, so it is asked once for the game's name and then only when the person presses Search. */
+    var asked by rememberSaveable { mutableStateOf(game.name) }
+    var scraped by remember { mutableStateOf(emptyList<ScreenScraper.Cover>()) }
+    LaunchedEffect(asked) {
+        if (ScreenScraper.ready(app)) tryOnline { scraped = withContext(Dispatchers.IO) { ScreenScraper.search(app, asked) } }?.let(app::say)
+    }
+    LaunchedEffect(gameId) { if (Romm.connected(app)) tryOnline { Romm.load(app, gameId) } }
+    val own = game.rommId?.let { Romm.info[it] }?.cover.orEmpty().let { if (it.isEmpty()) "" else Romm.url(Romm.address(app), it) }
     LaunchedEffect(system) {
         names = null
         val s = system ?: return@LaunchedEffect
@@ -137,24 +152,33 @@ fun CoverScreen(app: MainActivity, gameId: String) {
     LaunchedEffect(names, words) {
         found = names?.let { withContext(Dispatchers.Default) { Covers.find(it, words) } }
     }
-    fun use(address: String) {
+    fun use(get: suspend (File) -> Unit) {
         if (busy) return
         busy = true
         scope.launch {
             val file = File(app.cacheDir, "cover-" + Library.newId())
-            val wrong = tryOnline { withContext(Dispatchers.IO) { Net.download(address, file) } }
+            val wrong = tryOnline { get(file) }
             if (wrong == null) {
-                file.inputStream().use { Library.setCover(game, it) }
+                file.inputStream().use { Library.setCover(Library.game(gameId) ?: game, it) }
                 app.back()
             } else app.say(if (wrong.endsWith("404")) tr("There is no picture for that version. Try another.") else wrong)
             file.delete()
             busy = false
         }
     }
+    fun use(address: String) = use { file -> withContext(Dispatchers.IO) { Net.download(address, file) } }
+    fun use(cover: ScreenScraper.Cover) = use { file -> ScreenScraper.picture(app, cover).copyTo(file, overwrite = true) }
     Column(Modifier.fillMaxSize()) {
         Header(tr("Find a cover"), { app.back() }) { if (system != null) TextButton({ system = null }) { Text(tr("Change system")) } }
         val s = system
         if (s == null) {
+            if (scraped.isNotEmpty() || own.isNotEmpty()) {
+                Text(if (own.isEmpty()) tr("From ScreenScraper") else tr("Found for this game"), Modifier.padding(16.dp, 4.dp), color = quiet)
+                LazyRow(contentPadding = PaddingValues(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (own.isNotEmpty()) item { CoverChoice(tr("From your RomM server"), own, Modifier.width(118.dp)) { use(own) } }
+                    items(scraped, key = { it.id }) { ScreenScraperChoice(it, Modifier.width(118.dp)) { use(it) } }
+                }
+            }
             Text(tr("Which system is {0} for?", game.name), Modifier.padding(16.dp, 4.dp), color = quiet)
             LazyColumn {
                 items(Covers.SYSTEMS.keys.toList()) { name ->
@@ -166,17 +190,20 @@ fun CoverScreen(app: MainActivity, gameId: String) {
             }
             return@Column
         }
-        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth().padding(16.dp, 0.dp), singleLine = true, label = { Text(Covers.label(s)) })
+        OutlinedTextField(words, { words = it }, Modifier.fillMaxWidth().padding(16.dp, 0.dp), singleLine = true, label = { Text(Covers.label(s)) },
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { asked = words.trim(); focus.clearFocus() }))
         val covers = found
         val boxArt = game.retroId?.let { Retro.progress[it]?.boxArt }.orEmpty()
         when {
             problem != null -> PanelNote(problem!!)
             covers == null -> PanelNote(tr("Getting the list of games…"))
-            covers.isEmpty() && boxArt.isEmpty() -> PanelNote(tr("No games with those words. Try fewer, or change the system."))
+            covers.isEmpty() && own.isEmpty() && boxArt.isEmpty() && scraped.isEmpty() -> PanelNote(tr("No games with those words. Try fewer, or change the system."))
             else -> LazyVerticalGrid(
                 GridCells.Adaptive(118.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                if (own.isNotEmpty()) item { CoverChoice(tr("From your RomM server"), own) { use(own) } }
                 if (boxArt.isNotEmpty()) item { CoverChoice(tr("From RetroAchievements"), boxArt) { use(boxArt) } }
+                items(scraped, key = { "screenscraper " + it.id }) { ScreenScraperChoice(it) { use(it) } }
                 items(covers, key = { it }) { name -> Covers.address(s, name).let { CoverChoice(name, it) { use(it) } } }
             }
         }
@@ -184,7 +211,13 @@ fun CoverScreen(app: MainActivity, gameId: String) {
 }
 
 @Composable
-private fun CoverChoice(name: String, address: String, onClick: () -> Unit) = Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
+private fun ScreenScraperChoice(cover: ScreenScraper.Cover, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
+    ScreenScraperPicture(cover, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)))
+    Text("ScreenScraper: ${cover.name} (${cover.system})", Modifier.padding(vertical = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, lineHeight = 17.sp)
+}
+
+@Composable
+private fun CoverChoice(name: String, address: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
     WebPicture(address, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)))
     Text(name, Modifier.padding(vertical = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, lineHeight = 17.sp)
 }

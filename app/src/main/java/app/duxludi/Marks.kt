@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
@@ -58,13 +59,15 @@ data class Mark(val page: Int, val shape: Shape, val color: Int, val points: Lis
                 .put("points", JSONArray(m.points.flatMap { listOf(it.x.toDouble(), it.y.toDouble()) }))
         }).toString()
 
+        private fun shapeOf(name: String) = Shape.entries.firstOrNull { it.name == name } ?: throw JSONException("Unknown mark: $name")
+
         fun read(text: String): List<Mark> {
             val all = JSONArray(text)
             return List(all.length()) { i ->
                 val o = all.getJSONObject(i)
                 val p = o.getJSONArray("points")
                 Mark(
-                    o.getInt("page"), Shape.valueOf(o.getString("shape")), o.getInt("color"),
+                    o.getInt("page"), shapeOf(o.getString("shape")), o.getInt("color"),
                     List(p.length() / 2) { Spot(p.getDouble(it * 2).toFloat(), p.getDouble(it * 2 + 1).toFloat()) }, o.optString("text"),
                 )
             }
@@ -93,9 +96,11 @@ object MarkStore {
         val text = Mark.write(of(guideId))
         Library.inBackground {
             if (Library.guideDirExists(guideId)) {
-                val temp = File(file(guideId).path + ".new")
-                temp.writeText(text)
-                temp.renameTo(file(guideId))
+                try {
+                    SafeFile.write(file(guideId), text)
+                } catch (e: IOException) {
+                    // Usually a full disk. The marks saved before are untouched.
+                }
             }
         }
     }

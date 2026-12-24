@@ -38,6 +38,9 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
     val look = Look.of(Library.settings.theme)
     val css = pageStyle(look, guide.textSize ?: Library.settings.textSize, guide.font ?: Library.settings.font)
 
+    /** The match the web view stands on. */
+    val shownMatch = remember(guide.id) { intArrayOf(0) }
+
     val web = remember(guide.id) {
         val folder = Library.guideDir(guide.id)
         WebView(context).apply {
@@ -54,7 +57,8 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = serve(folder, request)
 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (request.url.host == HOST) return false
+                    // Another page of this site would come up empty, with no way back.
+                    if (request.url.host == HOST && request.url.path == "/" + guide.file) return false
                     app.say(tr("That link goes to the web and isn't saved in this guide"))
                     return true
                 }
@@ -82,13 +86,15 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
             })
             setOnTouchListener { _, event -> taps.onTouchEvent(event); false }
             setFindListener { active, count, done ->
-                if (done) { state.matches = count; state.match = active }
+                if (done) { state.matches = count; state.match = active; shownMatch[0] = active }
             }
             loadUrl("https://$HOST/${guide.file}")
         }
     }
 
-    fun range() = (web.contentHeight * web.resources.displayMetrics.density - web.height).coerceAtLeast(1f)
+    // The scale changes with a pinch, and a page that is zoomed in scrolls further.
+    @Suppress("DEPRECATION")
+    fun range() = (web.contentHeight * web.scale - web.height).coerceAtLeast(1f)
 
     LaunchedEffect(ready, css) {
         if (!ready) return@LaunchedEffect
@@ -105,7 +111,7 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
                     t: h.textContent.trim().replace(/\s+/g, ' ').slice(0, 90), l: +h.tagName[1],
                     p: range > 0 ? Math.min(1, (h.getBoundingClientRect().top + scrollY) / range) : 0 }))); })()""",
         ) { result ->
-            val found = JSONArray(JSONArray("[$result]").optString(0, "[]"))
+            val found = JSONArray(Saver.answer(result) ?: "[]")
             val all = List(found.length()) { found.getJSONObject(it) }
             val top = all.minOfOrNull { it.getInt("l") } ?: 1
             state.contents = all.map { Entry(it.getString("t"), it.getInt("l") - top, it.getDouble("p").toFloat()) }
@@ -118,11 +124,9 @@ fun HtmlReader(guide: Guide, state: ReaderState, app: MainActivity, onTap: () ->
             state.matches = 0
             if (q.isEmpty()) web.clearMatches() else web.findAllAsync(q)
         }
-        var last = 0
         state.showMatch = { wanted ->
             // The web view only steps one at a time, and wraps at both ends.
-            web.findNext(wanted == (last + 1) % state.matches.coerceAtLeast(1))
-            last = wanted
+            web.findNext(wanted == (shownMatch[0] + 1) % state.matches.coerceAtLeast(1))
         }
         web.setOnScrollChangeListener { _, _, y, _, _ ->
             state.position = (y / range()).coerceIn(0f, 1f)

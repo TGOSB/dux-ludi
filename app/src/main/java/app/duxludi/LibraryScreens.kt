@@ -46,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -115,6 +116,9 @@ fun HomeScreen(app: MainActivity) {
                     item(key = "last", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(bottom = if (s.rows) 8.dp else 0.dp)) { GuideRow(app, g, Library.game(g.gameId)?.name) } }
                 }
                 items(games, key = { it.id }) { if (s.rows) GameRow(it) { app.go(Place.OfGame(it.id)) } else GameTile(it) { app.go(Place.OfGame(it.id)) } }
+                if (ManualRun.missing().size > 1) item(key = "manuals", span = { GridItemSpan(maxLineSpan) }) {
+                    TextButton({ app.go(Place.AllManuals) }) { Text(tr("Get manuals for all games")) }
+                }
             }
         }
     }
@@ -278,7 +282,8 @@ fun LinkRow(title: String, detail: String, onClick: () -> Unit) {
 
 @Composable
 fun GameScreen(app: MainActivity, gameId: String) {
-    val game = Library.game(gameId) ?: return
+    // It may have been deleted in the window on the other screen.
+    val game = Library.game(gameId) ?: return LaunchedEffect(Unit) { app.back() }
     val scope = rememberCoroutineScope()
     var menu by remember { mutableStateOf(false) }
     var renaming by rememberSaveable { mutableStateOf(false) }
@@ -291,8 +296,10 @@ fun GameScreen(app: MainActivity, gameId: String) {
     }
     val picture = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) try {
-            app.contentResolver.openInputStream(uri)?.use { Library.setCover(game, it) }
+            app.contentResolver.openInputStream(uri)?.use { Library.setCover(Library.game(gameId) ?: game, it) }
         } catch (e: IOException) {
+            app.say(tr("That picture could not be read"))
+        } catch (e: SecurityException) {
             app.say(tr("That picture could not be read"))
         }
     }
@@ -363,16 +370,19 @@ suspend fun importAll(app: MainActivity, uris: List<Uri>, gameId: String): Guide
 fun ChooseGame(app: MainActivity) {
     var adding by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    fun cancel() { app.incoming = emptyList(); app.sharedLink = null }
     fun put(gameId: String) {
         val uris = app.incoming
-        app.incoming = emptyList()
+        val link = app.sharedLink
+        cancel()
+        if (link != null) return app.go(Place.Web(gameId, link))
         app.lifecycleScope.launch { importAll(app, uris, gameId)?.let { app.goToGuide(it.id) } }
     }
     if (adding) return NameDialog(tr("Add a game"), tr("Game name"), "", { adding = false }) { put(Library.addGame(it).id) }
     AlertDialog(
-        { app.incoming = emptyList() }, modifier = Modifier.dialogEdge(),
+        { cancel() }, modifier = Modifier.dialogEdge(),
         confirmButton = { TextButton({ adding = true }) { Text(tr("New game")) } },
-        dismissButton = { TextButton({ app.incoming = emptyList() }) { Text(tr("Cancel")) } },
+        dismissButton = { TextButton({ cancel() }) { Text(tr("Cancel")) } },
         title = { Text(tr("Which game is this for?")) },
         text = {
             LazyColumn {
@@ -444,7 +454,7 @@ fun PreferencesScreen(app: MainActivity) {
             Choices(listOf(tr("Covers"), tr("List")), if (s.rows) 1 else 0) { Library.update(s.copy(rows = it == 1)) }
             Choices(listOf(tr("Latest first"), tr("By name")), if (s.byName) 1 else 0) { Library.update(s.copy(byName = it == 1)) }
             Title(tr("Finding guides"))
-            SourceSettings()
+            SourceSettings(app)
             Title(tr("Game detection"))
             DetectionSettings(app)
             Title(tr("Accounts"))
@@ -462,6 +472,7 @@ fun PreferencesScreen(app: MainActivity) {
                 Text(tr("Answers from guides"), Modifier.weight(1f))
                 TextButton({ app.go(Place.AnswerSetup) }) { Text(if (Ask.ready(app)) tr("Change") else tr("Set up")) }
             }
+            ScreenScraperRow(app)
             Title(tr("Reading"))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Text size"), Modifier.weight(1f))

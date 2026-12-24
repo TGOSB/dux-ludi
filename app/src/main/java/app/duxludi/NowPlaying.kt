@@ -80,21 +80,41 @@ object Detect {
 
     /** "/roms/GBA/Castlevania - Circle of the Moon (USA).zip" becomes "Castlevania - Circle of the Moon". */
     fun title(path: String): String {
-        // Inside archives, RetroArch writes "game.zip#game.gba".
-        val name = path.substringBefore('#').substringAfterLast('/').replace(Regex("""\.[A-Za-z0-9]{1,5}$"""), "")
+        // Inside archives, RetroArch writes "game.zip#game.gba". A name can hold a "#" of its own.
+        val file = path.replace(Regex("""(\.(zip|7z|apk))#.*$""", RegexOption.IGNORE_CASE), "$1")
+        // Only an address has folders. "Pokemon Red/Blue" is a name.
+        val last = when {
+            "://" in file -> Uri.decode(file).substringAfterLast('/')
+            file.startsWith("/") -> file.substringAfterLast('/')
+            else -> file
+        }
+        // The ".2" of "Vol.2" isn't a file type.
+        val name = last.replace(Regex("""\.(?!\d+$)[A-Za-z0-9]{1,5}$"""), "")
         val bare = name.replace(Regex("""\s*[(\[][^)\]]*[)\]]"""), "").replace('_', ' ').trim().ifEmpty { name }
         return Regex("""^(.+?), (The|A|An)\b(.*)$""").find(bare)?.let { "${it.groupValues[2]} ${it.groupValues[1]}${it.groupValues[3]}" } ?: bare
     }
 
     /** Two titles with the same key are the same game. */
     fun key(title: String): String = java.text.Normalizer.normalize(title(title), java.text.Normalizer.Form.NFD).lowercase()
-        .replace(Regex("""\p{M}"""), "").replace("&", " and ").replace(Regex("""['’.]"""), "").replace(Regex("""[^a-z0-9]+"""), " ").trim()
+        .replace(Regex("""\p{M}"""), "").replace("&", " and ").replace(Regex("""['’.]"""), "").replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
         .removePrefix("the ")
 
     fun match(title: String, games: List<Game>): Game? {
-        val key = key(title)
+        val key = key(title).ifEmpty { return null }
         return games.firstOrNull { key in it.roms } ?: games.firstOrNull { key(it.name) == key }
     }
+}
+
+/** The windows in front, the latest last. With two screens there are two. */
+class Windows {
+    private val open = linkedSetOf<Pair<String, String?>>()
+
+    fun resumed(app: String, window: String?) { paused(app, window); open += app to window }
+    fun paused(app: String, window: String?) { open -= app to window }
+    fun clear() = open.clear()
+
+    /** The app opened last, other than [own]. */
+    fun front(own: String): String? = open.lastOrNull { it.first != own }?.first
 }
 
 /** The parts that ask Android. All of it runs off the main thread. */
@@ -162,8 +182,7 @@ object Watcher {
         return null
     }
 
-    /** Windows in front, the latest last, as of the event at [readUpTo]. */
-    private val open = linkedMapOf<Pair<String, String?>, Long>()
+    private val open = Windows()
     private var readUpTo = 0L
 
     @Synchronized
@@ -175,14 +194,14 @@ object Watcher {
         val event = UsageEvents.Event()
         while (events.getNextEvent(event)) {
             readUpTo = maxOf(readUpTo, event.timeStamp)
-            val id = event.packageName to event.className
             when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> { open.remove(id); open[id] = event.timeStamp }
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> open.remove(id)
+                UsageEvents.Event.ACTIVITY_RESUMED -> open.resumed(event.packageName, event.className)
+                // "Stopped" always follows a pause. It can come after the same game was started again, and would hide it.
+                UsageEvents.Event.ACTIVITY_PAUSED -> open.paused(event.packageName, event.className)
                 UsageEvents.Event.DEVICE_SHUTDOWN, UsageEvents.Event.DEVICE_STARTUP -> open.clear()
             }
         }
-        val app = open.keys.map { it.first }.lastOrNull { it != c.packageName } ?: return null
+        val app = open.front(c.packageName) ?: return null
         val pm = c.packageManager
         return try {
             val info = pm.getApplicationInfo(app, 0)

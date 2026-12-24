@@ -34,7 +34,7 @@ class RommTest {
         val d = Romm.parse(JSONObject(awakening)).documents
         assertEquals(listOf("7.pdf", "full guide #1.txt", "map_book.pdf"), d.map { it.fileName })
         assertEquals("/assets/romm/resources/roms/1/7/manual/7.pdf?v=2026-07-05T12%3A18%3A42%2B00%3A00", d[0].path)
-        assertEquals("romm:/assets/romm/resources/roms/1/7/manual/7.pdf", d[0].source)
+        assertEquals("romm:manual:/assets/romm/resources/roms/1/7/manual/7.pdf", d[0].source)
         assertEquals("/api/roms/2/files/content/full%20guide%20%231.txt", d[1].path)
         assertEquals("FAQ/Walkthrough" to "devin", d[1].title to d[1].author)
         assertTrue(d[1].walkthrough)

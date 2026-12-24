@@ -47,4 +47,30 @@ class SaverTest {
     @Test fun ordersComicPagesNaturally() {
         assertEquals(listOf("p1.png", "p2.png", "p10.png"), listOf("p10.png", "p2.png", "p1.png").sortedWith(PicturePages::naturalOrder))
     }
+
+    @Test fun ignoresShareAndReplyLinks() {
+        val here = "https://blog.example/post"
+        assertEquals(listOf(here), GuideAddress.parts(here, listOf("$here?share=twitter", "$here/?replytocom=12", "$here/")))
+        assertTrue(GuideAddress.same("https://www.x.test/g?page=0#a", "https://x.test/g/"))
+        assertFalse(GuideAddress.same("https://x.test/g?page=1", "https://x.test/g"))
+    }
+
+    @Test fun keepsAnchorsOfDifferentChaptersApart() {
+        val a = "https://x.test/a"
+        val b = "https://x.test/b"
+        val (html, _) = Saver.combine(listOf(
+            page(a, "<h2 id=\"Items\">1</h2><a href=\"$b#Items\">b</a><a href=\"#Items\">a</a>"),
+            page(b, "<h2 id=\"Items\">2</h2><a href=\"#Items\">own</a><a href=\"$a#Items\">back</a>"),
+        ))
+        assertTrue(html.contains("<a href=\"#Items-dux-1\">b</a><a href=\"#Items\">a</a>"))
+        assertTrue(html.contains("<h2 id=\"Items-dux-1\">2</h2><a href=\"#Items-dux-1\">own</a><a href=\"#Items\">back</a>"))
+        val (later, _) = Saver.combine(listOf(page(b, "<h2 id=\"Items\">3</h2>")), 2, "p2-", setOf("Items"))
+        assertTrue(later.contains("id=\"Items-dux-2\""))
+    }
+
+    @Test fun readsWhatScriptsReturn() {
+        assertEquals("[]", Saver.answer("\"[]\""))
+        assertEquals(null, Saver.answer("null"))
+        assertEquals(null, Saver.answer(null))
+    }
 }

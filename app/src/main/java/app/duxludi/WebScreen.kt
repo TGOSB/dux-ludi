@@ -48,9 +48,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -80,7 +81,6 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null, preferred
     var wanted by remember { mutableStateOf<String?>(null) }
     /** True while the site asks the person to show that they're human. */
     var checking by remember { mutableStateOf(false) }
-    val finished = remember { arrayOfNulls<CompletableDeferred<Unit>>(1) }
 
     val web = remember {
         WebView(app).apply {
@@ -117,11 +117,14 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null, preferred
                 }
 
                 override fun onPageFinished(view: WebView, url: String) {
-                    finished[0]?.complete(Unit)
-                    view.evaluateJavascript("JSON.stringify([...document.querySelectorAll('a[href]')].map(a => a.href).slice(0, 4000))") { r ->
-                        val links = JSONArray(JSONArray("[$r]").optString(0, "[]"))
+                    view.evaluateJavascript(Saver.LINKS) { r ->
+                        val links = JSONArray(Saver.answer(r) ?: "[]")
                         parts = GuideAddress.parts(url, List(links.length()) { links.getString(it) })
-                        if (job == null && Sources.savesItself(Library.settings, url)) view.evaluateJavascript(Saver.CHECKING) { if (it != "true") wanted = url }
+                        if (job == null && Sources.savesItself(Library.settings, url)) view.evaluateJavascript(Saver.STATE) { s ->
+                            // A missing page, a refusal or "You're offline" isn't a guide, and neither is a check.
+                            val state = Saver.answer(s)?.let(::JSONObject)
+                            if (state != null && !state.getBoolean("checking") && !state.getBoolean("failed")) wanted = url
+                        }
                     }
                 }
             }
@@ -143,21 +146,49 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null, preferred
     suspend fun capture(): Capture {
         val result = CompletableDeferred<String>()
         web.evaluateJavascript(Saver.CAPTURE) { result.complete(it) }
-        return Capture.parse(JSONArray("[${result.await()}]").getString(0))
+        return Capture.parse(Saver.answer(result.await()) ?: "")
     }
 
-    /** Waits while the site checks for a person. The page stays free to tap. */
-    suspend fun passCheck() {
-        while (true) {
-            val answer = CompletableDeferred<String>()
-            web.evaluateJavascript(Saver.CHECKING) { answer.complete(it) }
-            if (answer.await() != "true") break
-            checking = true
-            saving = tr("Pass the check on this page to go on")
-            delay(1500)
+    suspend fun state(): JSONObject? {
+        val result = CompletableDeferred<String>()
+        web.evaluateJavascript(Saver.STATE) { result.complete(it) }
+        return Saver.answer(result.await())?.let(::JSONObject)
+    }
+
+    /**
+     * Waits until the page is there, and as long as the site checks for a person. The page stays free to tap during a check.
+     * While [leaving] is still the address, the new page hasn't come yet. Returns what went wrong, or null.
+     */
+    suspend fun settle(number: Int, leaving: String? = null): String? {
+        val status = saving
+        var waited = 0
+        var readable = 0
+        while (waited < 45_000) {
+            val now = state()
+            val here = now?.optString("url").orEmpty()
+            if (now?.optBoolean("checking") == true) {
+                checking = true
+                saving = tr("Pass the check on this page to go on")
+                waited = 0 // People take their time.
+                readable = 0
+                delay(1000)
+                continue
+            }
+            if (checking) {
+                checking = false
+                saving = status
+                delay(1500) // The real page is loading.
+                continue
+            }
+            if (now != null && here != "about:blank" && (leaving == null || !GuideAddress.same(here, leaving))) {
+                // Adverts can keep a page "loading" for minutes, so a page that has been readable for a while will do.
+                if (now.optString("loaded") == "complete") readable += 2_500 else if (now.optString("loaded") == "interactive") readable += 500
+                if (readable >= 5_000) return if (now.optBoolean("failed")) tr("Page {0} was empty or blocked by the site.", number) else null
+            }
+            delay(300)
+            waited += 300
         }
-        if (checking) delay(1500) // The real page is loading.
-        checking = false
+        return tr("Page {0} took too long to load.", number)
     }
 
     fun save(all: List<String>, byItself: Boolean = false) {
@@ -169,16 +200,20 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null, preferred
                 for ((n, url) in all.withIndex()) {
                     if (all.size > 1) {
                         saving = tr("Reading page {0} of {1}", n + 1, all.size)
-                        if (GuideAddress.clean(web.url ?: "") != url) {
+                        val before = web.url ?: ""
+                        if (!GuideAddress.same(before, url)) {
                             if (n > 0) delay(1200) // Go easy on the site.
-                            finished[0] = CompletableDeferred()
                             web.loadUrl(url)
-                            if (withTimeoutOrNull(45_000) { finished[0]?.await() } == null) { stopped = tr("Page {0} took too long to load.", n + 1); break }
-                            delay(400)
-                        }
-                    } else saving = tr("Saving")
-                    passCheck()
+                            stopped = settle(n + 1, leaving = before)
+                        } else stopped = settle(n + 1)
+                    } else {
+                        saving = tr("Saving")
+                        stopped = settle(1)
+                    }
+                    if (stopped != null) break
                     val page = capture()
+                    // Some links lead back to a page that is saved already.
+                    if (pages.any { GuideAddress.same(it.url, page.url) }) continue
                     if (page.kind == "file") {
                         saveFile(app, page.url, Uri.parse(page.url).lastPathSegment ?: "file", agent, gameId) { saving = it }
                         return@launch
@@ -190,7 +225,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null, preferred
                 saving = tr("Downloading pictures")
                 val id = Library.newId()
                 val (guide, missed) = try {
-                    withContext(Dispatchers.IO) { Saver.save(pages, gameId, agent, id) }
+                    runInterruptible(Dispatchers.IO) { Saver.save(pages, gameId, agent, id) }
                 } catch (e: CancellationException) {
                     Library.guideDir(id).deleteRecursively()
                     throw e
@@ -219,15 +254,18 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null, preferred
         val url = wanted ?: return@LaunchedEffect
         val base = GuideAddress.base(url)
         // Leave alone what is saved already, and what the person stopped a moment ago.
-        if (job == null && Library.guidesOf(gameId).none { GuideAddress.base(it.source.orEmpty()) == base }) save(parts.ifEmpty { listOf(GuideAddress.clean(url)) }.take(200), byItself = true)
+        if (job == null && Library.guidesOf(gameId).none { it.kind != Kind.LINK && GuideAddress.base(it.source.orEmpty()) == base }) save(parts.ifEmpty { listOf(GuideAddress.clean(url)) }.take(200), byItself = true)
     }
 
     fun addPage(to: Guide) {
         job = scope.launch {
             saving = tr("Adding this page")
             try {
+                settle(1)?.let { app.say(it); return@launch }
                 val page = capture()
-                val missed = withContext(Dispatchers.IO) { Saver.append(to, page, web.settings.userAgentString) }
+                if (page.kind == "file" || page.body.length < 40) { app.say(tr("There was nothing to save on this page")); return@launch }
+                val agent = web.settings.userAgentString
+                val missed = withContext(Dispatchers.IO) { Saver.append(to, page, agent) }
                 app.say(tr("Added to \"{0}\".", to.title) + if (missed > 0) " " + tr("{0} pictures could not be downloaded.", missed) else "")
             } catch (e: IOException) {
                 app.say(tr("The page could not be added: {0}", e.message))
@@ -235,6 +273,7 @@ fun WebScreen(app: MainActivity, gameId: String, link: String? = null, preferred
                 app.say(tr("This page could not be read"))
             } finally {
                 saving = null
+                checking = false
                 job = null
             }
         }

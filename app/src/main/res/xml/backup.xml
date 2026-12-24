@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Account keys stay on this device. -->
+<!-- Account keys stay on this device, and so do the sign-ins of web sites. -->
 <data-extraction-rules>
-    <cloud-backup><exclude domain="sharedpref" path="accounts.xml" /></cloud-backup>
-    <device-transfer><exclude domain="sharedpref" path="accounts.xml" /></device-transfer>
+    <cloud-backup><exclude domain="sharedpref" path="accounts.xml" /><exclude domain="root" path="app_webview" /></cloud-backup>
+    <device-transfer><exclude domain="sharedpref" path="accounts.xml" /><exclude domain="root" path="app_webview" /></device-transfer>
 </data-extraction-rules>

@@ -31,6 +31,7 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 /** A place to look for guides. [saves] says whether the app may save a guide there as soon as the person opens it. */
 class Source(val id: String, val name: String, val about: String, val saves: Boolean = false, val search: (String) -> String)
@@ -49,6 +50,15 @@ object Sources {
         Source("zeldadungeon", "Zelda Dungeon", "Zelda walkthroughs and maps", saves = true) { "https://www.zeldadungeon.net/?s=$it" },
         Source("vgmaps", "VGMaps", "Maps for classic games") { "https://duckduckgo.com/?q=site%3Avgmaps.com+$it" },
         Source("web", "Web search", "Anything else") { "https://duckduckgo.com/?q=$it+walkthrough" },
+    )
+
+    /** More places with manuals. They show a check or hand out pages one by one, so the person browses them. */
+    val MANUAL_SITES = listOf(
+        Source("vimm", "Vimm's Lair", "Manuals to read page by page") { "https://vimm.net/manual/?p=list&q=$it" },
+        Source("gamesdatabase", "Games Database", "Manuals for old consoles and computers") { "https://www.gamesdatabase.org/list.aspx?in=1&searchtype=1&searchtext=$it" },
+        Source("replacementdocs", "replacementdocs", "Manuals for PC and console games") { "https://www.replacementdocs.com/search.php?q=$it&r=0" },
+        Source("segaretro", "Sega Retro", "Manuals for Sega games") { "https://segaretro.org/index.php?search=$it" },
+        Source("websearch", "Web search", "Anything else") { "https://duckduckgo.com/?q=$it+manual+pdf" },
     )
 
     /** Where the preferred source looks for [game], or null when none is set or it needs no browser. */
@@ -94,15 +104,24 @@ object Sources {
     /** Starts getting a guide for a game that has none, if the person turned that on. */
     fun fetch(app: MainActivity, game: Game) {
         val s = Library.settings
-        if (!s.autoGuides || s.guideSource == null || Library.guidesOf(game.id).isNotEmpty() || !tried.add(game.id)) return
+        if (!s.autoGuides || s.guideSource == null || Library.guidesOf(game.id).isNotEmpty()) return
+        val metered = app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+        if (s.guideSource == MANUALS && metered || !tried.add(game.id)) return
         if (s.guideSource != MANUALS) {
             address(s, game.name)?.let { app.go(Place.Web(game.id, preferred = true)) }
             return
         }
-        if (app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return
         app.lifecycleScope.launch {
             tryOnline {
-                val guide = withContext(Dispatchers.IO) { sureManual(game.name, Manuals.search(game.name))?.let { Manuals.download(it, game.id) {} } }
+                // The person's own server knows best. If it can't be reached, the archive may still have one.
+                val own = try { Romm.manual(app, game) {} } catch (e: IOException) { null }
+                if (own != null) {
+                    if (Library.game(game.id) != null) Library.add(own)
+                    return@tryOnline app.say(tr("Saved \"{0}\"", own.title))
+                }
+                val hits = withContext(Dispatchers.IO) { ManualIndex.find(app, game, Lang.locale.language) }
+                if (hits.size > 1) return@tryOnline app.say(tr("{0} came out on several consoles. Choose its manual with Find manual.", game.name))
+                val guide = withContext(Dispatchers.IO) { (hits.firstOrNull() ?: sureManual(game.name, Manuals.search(game.name)))?.let { Manuals.download(it, game.id) {} } }
                 if (guide != null && Library.game(game.id) != null) Library.add(guide)
                 app.say(if (guide != null) tr("Saved \"{0}\"", guide.title) else tr("No manual was found for {0}. Try Find manual.", game.name))
             }?.let(app::say)
@@ -111,7 +130,7 @@ object Sources {
 }
 
 @Composable
-fun SourceSettings() {
+fun SourceSettings(app: MainActivity) {
     val s = Library.settings
     var choosing by remember { mutableStateOf(false) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
@@ -142,6 +161,7 @@ fun SourceSettings() {
             else -> tr("Opens this site when a game has no guides. You save the page yourself.")
         }, s.autoGuides,
     ) { Library.update(s.copy(autoGuides = it)) }
+    if (Library.games.isNotEmpty()) TextButton({ app.go(Place.AllManuals) }) { Text(tr("Get manuals for all games")) }
     if (choosing) AlertDialog(
         { choosing = false }, modifier = Modifier.dialogEdge(), title = { Text(tr("Preferred source")) },
         text = {
@@ -149,7 +169,7 @@ fun SourceSettings() {
                 items(listOf(null) + Sources.SITES.map { it.id } + Sources.MANUALS + Sources.CUSTOM) { id ->
                     Column(Modifier.fillMaxWidth().clickable { choosing = false; Library.update(s.copy(guideSource = id)) }.padding(vertical = 10.dp)) {
                         Text(name(id))
-                        val about = if (id == Sources.MANUALS) tr("Scans shared at the Internet Archive") else Sources.SITES.firstOrNull { it.id == id }?.let { tr(it.about) }
+                        val about = if (id == Sources.MANUALS) tr("27,000 scans at the Internet Archive") else Sources.SITES.firstOrNull { it.id == id }?.let { tr(it.about) }
                         about?.let { Text(it, color = quiet, fontSize = 13.sp) }
                     }
                 }

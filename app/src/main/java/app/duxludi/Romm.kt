@@ -9,11 +9,19 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 /** A manual or walkthrough kept on the RomM server. [path] is where the server has it. */
 data class RommDocument(val title: String, val author: String, val walkthrough: Boolean, val fileName: String, val path: String, val bytes: Long) {
     /** Marks a saved guide as this document. It leaves out the server's address, because guides go into backups. */
-    val source get() = "romm:" + path.substringBefore('?')
+    val source get() = (if (walkthrough) "romm:walkthrough:" else MANUAL) + path.substringBefore('?')
+
+    companion object {
+        /** What the source of every saved RomM manual starts with. */
+        const val MANUAL = "romm:manual:"
+    }
 }
 
 /** What a RomM server knows about a game. Paths are the server's own. */
@@ -70,6 +78,8 @@ object Romm {
                 if (JSONObject(Net.get("$address/api/heartbeat")).has("SYSTEM")) return address
             } catch (e: HttpProblem) {
                 continue // Something else is there.
+            } catch (e: UnknownHostException) {
+                continue
             } catch (e: IOException) {
                 problem = problem ?: e
             } catch (e: JSONException) {
@@ -135,12 +145,21 @@ object Romm {
         }
         val file = File(folder(c), "$id.json")
         if (id !in info) withContext(Dispatchers.IO) { if (file.exists()) readOrNull(file) else null }?.let { info[id] = it }
-        val fresh = withContext(Dispatchers.IO) {
-            val text = call(c, "/api/roms/$id")
-            parse(JSONObject(text)).also {
-                file.parentFile?.mkdirs()
-                file.writeText(text)
+        val fresh = try {
+            withContext(Dispatchers.IO) {
+                val text = call(c, "/api/roms/$id")
+                parse(JSONObject(text)).also {
+                    file.parentFile?.mkdirs()
+                    file.writeText(text)
+                }
             }
+        } catch (e: Gone) {
+            if (game.rommId == null) throw e
+            // The number changes when a game is removed from RomM and added again, so look it up anew.
+            info.remove(id)
+            withContext(Dispatchers.IO) { file.delete() }
+            Library.game(gameId)?.takeIf { it.rommId == id }?.let { Library.update(it.copy(rommId = null)) }
+            return load(c, gameId)
         }
         info[id] = fresh
         val now = Library.game(gameId)?.takeIf { it.rommId == id } ?: return
@@ -185,9 +204,12 @@ object Romm {
     suspend fun manual(c: Context, game: Game, progress: (Float) -> Unit): Guide? {
         if (!connected(c)) return null
         load(c, game.id)
-        val manual = Library.game(game.id)?.rommId?.let { info[it] }?.documents?.firstOrNull { !it.walkthrough } ?: return null
+        val manual = manualOf(game.id) ?: return null
         return withContext(Dispatchers.IO) { download(c, manual, game.id, progress) }
     }
+
+    /** The manual that the server is known to have for a game. */
+    fun manualOf(gameId: String) = Library.game(gameId)?.rommId?.let { info[it] }?.documents?.firstOrNull { !it.walkthrough }
 
     /** Blocks until [document] is saved. */
     fun download(c: Context, document: RommDocument, gameId: String, progress: (Float) -> Unit): Guide {
@@ -219,15 +241,23 @@ object Romm {
     private fun call(c: Context, path: String) = call(address(c), Accounts.get(c, Accounts.ROMM_TOKEN), path)
     private fun call(address: String, token: String, path: String): String = explained { Net.get(address + path, bearer(token)) }
 
+    private class Gone : IOException(tr("RomM doesn't have that any more"))
+
     private fun <T> explained(work: () -> T): T = try {
         work()
     } catch (e: HttpProblem) {
         throw IOException(when (e.code) {
             401 -> tr("RomM didn't accept the sign-in. Disconnect in Settings, then connect again.")
             403 -> tr("The token may not read games. Give it the roms.read permission in RomM.")
-            404 -> tr("RomM doesn't have that any more")
+            404 -> throw Gone()
             else -> tr("RomM answered with error {0}", e.code)
         })
+    } catch (e: SocketException) {
+        throw IOException(tr("Your RomM server can't be reached"))
+    } catch (e: SocketTimeoutException) {
+        throw IOException(tr("Your RomM server can't be reached"))
+    } catch (e: UnknownHostException) {
+        throw IOException(tr("Your RomM server can't be reached"))
     }
 
     /** The full address of one of the server's paths, which can hold spaces. */
