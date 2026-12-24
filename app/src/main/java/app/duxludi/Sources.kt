@@ -51,6 +51,15 @@ object Sources {
         Source("web", "Web search", "Anything else") { "https://duckduckgo.com/?q=$it+walkthrough" },
     )
 
+    /** More places with manuals. They show a check or hand out pages one by one, so the person browses them. */
+    val MANUAL_SITES = listOf(
+        Source("vimm", "Vimm's Lair", "Manuals to read page by page") { "https://vimm.net/manual/?p=list&q=$it" },
+        Source("gamesdatabase", "Games Database", "Manuals for old consoles and computers") { "https://www.gamesdatabase.org/list.aspx?in=1&searchtype=1&searchtext=$it" },
+        Source("replacementdocs", "replacementdocs", "Manuals for PC and console games") { "https://www.replacementdocs.com/search.php?q=$it&r=0" },
+        Source("segaretro", "Sega Retro", "Manuals for Sega games") { "https://segaretro.org/index.php?search=$it" },
+        Source("websearch", "Web search", "Anything else") { "https://duckduckgo.com/?q=$it+manual+pdf" },
+    )
+
     /** Where the preferred source looks for [game], or null when none is set or it needs no browser. */
     fun address(s: Settings, game: String): String? {
         val name = Net.encode(game).replace("+", "%20")
@@ -102,7 +111,9 @@ object Sources {
         if (app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered) return
         app.lifecycleScope.launch {
             tryOnline {
-                val guide = withContext(Dispatchers.IO) { sureManual(game.name, Manuals.search(game.name))?.let { Manuals.download(it, game.id) {} } }
+                val hits = withContext(Dispatchers.IO) { ManualIndex.find(app, game, Lang.locale.language) }
+                if (hits.size > 1) return@tryOnline app.say(tr("{0} came out on several consoles. Choose its manual with Find manual.", game.name))
+                val guide = withContext(Dispatchers.IO) { (hits.firstOrNull() ?: sureManual(game.name, Manuals.search(game.name)))?.let { Manuals.download(it, game.id) {} } }
                 if (guide != null && Library.game(game.id) != null) Library.add(guide)
                 app.say(if (guide != null) tr("Saved \"{0}\"", guide.title) else tr("No manual was found for {0}. Try Find manual.", game.name))
             }?.let(app::say)
@@ -111,7 +122,7 @@ object Sources {
 }
 
 @Composable
-fun SourceSettings() {
+fun SourceSettings(app: MainActivity) {
     val s = Library.settings
     var choosing by remember { mutableStateOf(false) }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
@@ -142,6 +153,7 @@ fun SourceSettings() {
             else -> tr("Opens this site when a game has no guides. You save the page yourself.")
         }, s.autoGuides,
     ) { Library.update(s.copy(autoGuides = it)) }
+    if (Library.games.isNotEmpty()) TextButton({ app.go(Place.AllManuals) }) { Text(tr("Get manuals for all games")) }
     if (choosing) AlertDialog(
         { choosing = false }, modifier = Modifier.dialogEdge(), title = { Text(tr("Preferred source")) },
         text = {
@@ -149,7 +161,7 @@ fun SourceSettings() {
                 items(listOf(null) + Sources.SITES.map { it.id } + Sources.MANUALS + Sources.CUSTOM) { id ->
                     Column(Modifier.fillMaxWidth().clickable { choosing = false; Library.update(s.copy(guideSource = id)) }.padding(vertical = 10.dp)) {
                         Text(name(id))
-                        val about = if (id == Sources.MANUALS) tr("Scans shared at the Internet Archive") else Sources.SITES.firstOrNull { it.id == id }?.let { tr(it.about) }
+                        val about = if (id == Sources.MANUALS) tr("27,000 scans at the Internet Archive") else Sources.SITES.firstOrNull { it.id == id }?.let { tr(it.about) }
                         about?.let { Text(it, color = quiet, fontSize = 13.sp) }
                     }
                 }

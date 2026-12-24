@@ -115,6 +115,9 @@ fun HomeScreen(app: MainActivity) {
                     item(key = "last", span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.padding(bottom = if (s.rows) 8.dp else 0.dp)) { GuideRow(app, g, Library.game(g.gameId)?.name) } }
                 }
                 items(games, key = { it.id }) { if (s.rows) GameRow(it) { app.go(Place.OfGame(it.id)) } else GameTile(it) { app.go(Place.OfGame(it.id)) } }
+                if (ManualRun.missing().size > 1) item(key = "manuals", span = { GridItemSpan(maxLineSpan) }) {
+                    TextButton({ app.go(Place.AllManuals) }) { Text(tr("Get manuals for all games")) }
+                }
             }
         }
     }
@@ -443,7 +446,7 @@ fun PreferencesScreen(app: MainActivity) {
             Choices(listOf(tr("Covers"), tr("List")), if (s.rows) 1 else 0) { Library.update(s.copy(rows = it == 1)) }
             Choices(listOf(tr("Latest first"), tr("By name")), if (s.byName) 1 else 0) { Library.update(s.copy(byName = it == 1)) }
             Title(tr("Finding guides"))
-            SourceSettings()
+            SourceSettings(app)
             Title(tr("Game detection"))
             DetectionSettings(app)
             Title(tr("Accounts"))
