@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -252,7 +253,8 @@ private fun GuideRow(app: MainActivity, guide: Guide, gameName: String? = null) 
                 guide.progress >= 0.995f -> tr("finished")
                 else -> tr("{0}% read", (guide.progress * 100).toInt())
             }
-            Text(listOfNotNull(gameName, tr(guide.kind.label), read).joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+            val bytes by produceState(0L, guide.id, guide.file) { if (guide.kind != Kind.LINK) value = withContext(Dispatchers.IO) { Library.bytesOf(guide) } }
+            Text(listOfNotNull(gameName, tr(guide.kind.label), if (bytes == 0L) null else Formatter.formatShortFileSize(app, bytes), read).joinToString(", "), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             if (guide.opened > 0 && guide.kind != Kind.LINK) LinearProgressIndicator({ guide.progress.coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(top = 6.dp).height(2.dp), trackColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f), drawStopIndicator = {})
         }
         Box {
@@ -453,6 +455,11 @@ fun PreferencesScreen(app: MainActivity) {
             Title(tr("Library"))
             Choices(listOf(tr("Covers"), tr("List")), if (s.rows) 1 else 0) { Library.update(s.copy(rows = it == 1)) }
             Choices(listOf(tr("Latest first"), tr("By name")), if (s.byName) 1 else 0) { Library.update(s.copy(byName = it == 1)) }
+            val bytes by produceState<Long?>(null, Library.guides.size) {
+                val all = Library.guides.toList()
+                value = withContext(Dispatchers.IO) { all.sumOf(Library::bytesOf) }
+            }
+            bytes?.let { Text(tr("Your guides take up {0}", Formatter.formatShortFileSize(app, it)), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             Title(tr("Finding guides"))
             SourceSettings(app)
             Title(tr("Game detection"))

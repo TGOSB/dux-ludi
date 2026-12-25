@@ -109,6 +109,8 @@ object Library {
     fun guideDir(id: String) = File(root, "guides/$id").apply { mkdirs() }
     fun guideDirExists(id: String) = File(root, "guides/$id").isDirectory
     fun inBackground(work: () -> Unit) = writer.execute(work)
+    /** How many bytes a guide takes up on this device, with its pictures. */
+    fun bytesOf(g: Guide) = File(root, "guides/${g.id}").walk().filter { it.isFile }.sumOf { it.length() }
     fun guideFile(g: Guide) = File(guideDir(g.id), g.file)
     fun cover(g: Game): File? = g.cover?.let { File(root, "covers/$it") }?.takeIf { it.exists() }
     fun game(id: String?) = games.firstOrNull { it.id == id }
