@@ -11,6 +11,9 @@ import java.io.File
 import java.io.IOException
 import java.util.zip.ZipFile
 
+/** The file arrived but can't be opened, so trying again won't help. */
+class Unreadable(message: String, cause: Throwable? = null) : IOException(message, cause)
+
 /** Copies files into the library and works out what kind of guide they are. */
 object Importer {
     /** Runs off the main thread. The caller adds the returned guide to the library. */
@@ -46,7 +49,7 @@ object Importer {
                 val html = try {
                     ZipFile(raw).use { Spreadsheet.toHtml(it) }
                 } catch (e: XmlPullParserException) {
-                    throw IOException(tr("{0} is damaged", name), e)
+                    throw Unreadable(tr("{0} is damaged", name), e)
                 }
                 File(raw.parentFile, "index.html").writeText(html)
                 raw.delete()
@@ -54,7 +57,7 @@ object Importer {
             }
             isZip -> {
                 // Word files and e-books are ZIP files too, but they aren't books of pictures.
-                if (extension in setOf("docx", "pptx", "odt", "epub", "apk", "jar") || !PicturePages.hasPictures(raw)) throw IOException(tr("{0} is not a kind of file Dux Ludi can read", name))
+                if (extension in setOf("docx", "pptx", "odt", "epub", "apk", "jar") || !PicturePages.hasPictures(raw)) throw Unreadable(tr("{0} is not a kind of file Dux Ludi can read", name))
                 Kind.COMIC to "guide.cbz"
             }
             Comics.packed(head) -> {
@@ -62,9 +65,10 @@ object Importer {
                 val pages = try {
                     Comics.repack(raw, comic)
                 } catch (e: ArchiveException) {
-                    throw IOException(tr("This file could not be opened. It may be damaged or need a password."), e)
+                    if ("solid" in e.message.orEmpty()) throw Unreadable(tr("This is an old kind of RAR file that Dux Ludi can't open. Convert it to CBZ first."), e)
+                    throw Unreadable(tr("This file could not be opened. It may be damaged or need a password."), e)
                 }
-                if (pages == 0) throw IOException(tr("{0} is not a kind of file Dux Ludi can read", name))
+                if (pages == 0) throw Unreadable(tr("{0} is not a kind of file Dux Ludi can read", name))
                 raw.delete()
                 if (!comic.renameTo(raw)) throw IOException(tr("Could not save {0}", name))
                 Kind.COMIC to "guide.cbz"
@@ -73,7 +77,7 @@ object Importer {
             extension in setOf("html", "htm", "xhtml") || mime == "text/html" ||
                 text.startsWith("<!doctype html") || text.startsWith("<html") -> Kind.HTML to "index.html"
             head.any { it == 0.toByte() } && !(head.size > 1 && head[0] in listOf<Byte>(-1, -2)) ->
-                throw IOException(tr("{0} is not a kind of file Dux Ludi can read", name))
+                throw Unreadable(tr("{0} is not a kind of file Dux Ludi can read", name))
             else -> Kind.TEXT to "guide.txt"
         }
         val target = File(raw.parentFile, file)

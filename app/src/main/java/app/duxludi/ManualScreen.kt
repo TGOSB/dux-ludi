@@ -238,6 +238,9 @@ object ManualRun {
                         row.state = State.FAILED
                         if (e.code == 429) return@launch say(tr("The Internet Archive asks for a break. Try again in a few minutes."))
                         if (e.code >= 500 && ++failed == 3) return@launch say(tr("The connection failed"))
+                    } catch (e: Unreadable) { // The connection is fine.
+                        row.state = State.FAILED
+                        failed = 0
                     } catch (e: IOException) {
                         row.state = State.FAILED
                         if ("ENOSPC" in e.message.orEmpty()) return@launch say(tr("There is no room left on this device"))

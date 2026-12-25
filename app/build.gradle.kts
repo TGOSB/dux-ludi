@@ -18,8 +18,8 @@ android {
         applicationId = "app.duxludi"
         minSdk = 26
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.9.1"
+        versionCode = 12
+        versionName = "0.10.0"
         // Every two-screen handheld is arm64. -Puniversal makes the bigger file for older devices, Chromebooks and emulators.
         ndk { abiFilters += if (project.hasProperty("universal")) listOf("arm64-v8a", "armeabi-v7a", "x86_64") else listOf("arm64-v8a") }
     }

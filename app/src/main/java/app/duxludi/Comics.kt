@@ -4,7 +4,6 @@ import android.os.ParcelFileDescriptor
 import me.zhanghai.android.libarchive.Archive
 import me.zhanghai.android.libarchive.ArchiveEntry
 import java.io.File
-import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -24,6 +23,7 @@ object Comics {
     fun repack(from: File, to: File): Int = ParcelFileDescriptor.open(from, ParcelFileDescriptor.MODE_READ_ONLY).use { input ->
         val archive = Archive.readNew()
         try {
+            Archive.setCharset(archive, "UTF-8".toByteArray()) // Or names with accents or Japanese letters fail.
             Archive.readSupportFormatRar(archive)
             Archive.readSupportFormatRar5(archive)
             Archive.readSupportFormat7zip(archive)
@@ -39,6 +39,9 @@ object Comics {
         }
     }
 
+    /** Names are only used to sort the pages, so a wrong guess about the letters does no harm. */
+    private fun name(bytes: ByteArray) = bytes.toString(Charsets.UTF_8).let { if ('\uFFFD' in it) bytes.toString(Charsets.ISO_8859_1) else it }
+
     private fun copy(archive: Long, zip: ZipOutputStream): Int {
         val names = HashSet<String>()
         val buffer = ByteBuffer.allocateDirect(128 * 1024)
@@ -46,9 +49,9 @@ object Comics {
         while (true) {
             val entry = Archive.readNextHeader(archive)
             if (entry == 0L) return names.size
-            val path = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.toString(Charsets.ISO_8859_1) ?: continue
+            val path = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.let(::name) ?: continue
             if (ArchiveEntry.filetype(entry) != ArchiveEntry.AE_IFREG || !PicturePages.isPicture(path) || !names.add(path)) continue
-            if (ArchiveEntry.isEncrypted(entry)) throw IOException(tr("This file could not be opened. It may be damaged or need a password."))
+            if (ArchiveEntry.isEncrypted(entry)) throw Unreadable(tr("This file could not be opened. It may be damaged or need a password."))
             zip.putNextEntry(ZipEntry(path))
             while (true) {
                 buffer.clear()
