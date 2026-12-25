@@ -45,7 +45,7 @@ import kotlinx.coroutines.withContext
 fun AskPanel(state: ReaderState, guide: Guide, app: MainActivity) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     if (!Ask.ready(app)) return Column(Modifier.padding(16.dp, 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(tr("Ask a question and get a short answer from this guide. It needs an AI service: Claude with your own key, or a free model on your own computer."), color = quiet)
+        Text(tr("Ask a question and get a short answer from this guide. It needs an AI service: Claude or Gemini with your own key, or a free model on your own computer."), color = quiet)
         Button({ app.go(Place.AnswerSetup) }) { Text(tr("Set up")) }
     }
     val focus = remember { FocusRequester() }
@@ -104,10 +104,13 @@ fun AskPanel(state: ReaderState, guide: Guide, app: MainActivity) {
 @Composable
 fun AnswerSetupScreen(app: MainActivity) {
     fun saved(key: String) = Accounts.get(app, key)
-    var claude by remember { mutableStateOf(saved(Ask.PROVIDER) != "other") }
+    val providers = listOf("claude", "gemini", "other")
+    var provider by remember { mutableStateOf(saved(Ask.PROVIDER).ifEmpty { "claude" }) }
     var key by remember { mutableStateOf(saved(Ask.CLAUDE_KEY)) }
     var model by remember { mutableStateOf(saved(Ask.CLAUDE_MODEL).ifEmpty { Ask.CLAUDE_MODELS.keys.first() }) }
     var web by remember { mutableStateOf(saved(Ask.CLAUDE_WEB) == "yes") }
+    var geminiKey by remember { mutableStateOf(saved(Ask.GEMINI_KEY)) }
+    var geminiModel by remember { mutableStateOf(saved(Ask.GEMINI_MODEL).ifEmpty { Ask.GEMINI_MODELS.keys.first() }) }
     var address by remember { mutableStateOf(saved(Ask.OTHER_ADDRESS)) }
     var otherKey by remember { mutableStateOf(saved(Ask.OTHER_KEY)) }
     var otherModel by remember { mutableStateOf(saved(Ask.OTHER_MODEL)) }
@@ -121,13 +124,21 @@ fun AnswerSetupScreen(app: MainActivity) {
         problem = tryOnline {
             withContext(Dispatchers.IO) {
                 val hello = "Reply with the word ready."
-                if (claude) Ask.claude(key.trim(), model, hello, hello) else Ask.other(address, otherKey.trim(), otherModel.trim(), hello, hello)
+                when (provider) {
+                    "claude" -> Ask.claude(key.trim(), model, hello, hello)
+                    "gemini" -> Ask.gemini(geminiKey.trim(), geminiModel, hello, hello)
+                    else -> Ask.other(address, otherKey.trim(), otherModel.trim(), hello, hello)
+                }
             }
         }
         busy = false
         if (problem == null) {
-            if (claude) Accounts.set(app, Ask.PROVIDER to "claude", Ask.CLAUDE_KEY to key, Ask.CLAUDE_MODEL to model, Ask.CLAUDE_WEB to if (web) "yes" else "")
-            else Accounts.set(app, Ask.PROVIDER to "other", Ask.OTHER_ADDRESS to address, Ask.OTHER_KEY to otherKey, Ask.OTHER_MODEL to otherModel)
+            when (provider) {
+                "claude" -> Accounts.set(app, Ask.CLAUDE_KEY to key, Ask.CLAUDE_MODEL to model, Ask.CLAUDE_WEB to if (web) "yes" else "")
+                "gemini" -> Accounts.set(app, Ask.GEMINI_KEY to geminiKey, Ask.GEMINI_MODEL to geminiModel)
+                else -> Accounts.set(app, Ask.OTHER_ADDRESS to address, Ask.OTHER_KEY to otherKey, Ask.OTHER_MODEL to otherModel)
+            }
+            Accounts.set(app, Ask.PROVIDER to provider)
             app.say(tr("Answers are ready"))
             app.back()
         }
@@ -141,13 +152,18 @@ fun AnswerSetupScreen(app: MainActivity) {
     Column(Modifier.fillMaxSize()) {
         Header(tr("Answers from guides"), { app.back() })
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Choices(listOf("Claude", tr("My own server")), if (claude) 0 else 1) { claude = it == 0; problem = null }
-            if (claude) {
+            Choices(listOf("Claude", "Gemini", tr("My own server")), providers.indexOf(provider)) { provider = providers[it]; problem = null }
+            if (provider == "claude") {
                 Text(tr("Each question sends the closest parts of the guide, not all of it, and is billed to your Anthropic account. Opus costs a few cents a question, and Haiku far less."), color = quiet)
                 Secret(key, tr("Anthropic API key")) { key = it }
                 Choices(Ask.CLAUDE_MODELS.values.toList(), Ask.CLAUDE_MODELS.keys.indexOf(model)) { model = Ask.CLAUDE_MODELS.keys.elementAt(it) }
                 Toggle(tr("Search the web too"), tr("If the guide doesn't have the answer, Claude can search the web, up to three times a question. Anthropic charges about 1 cent a search."), web) { web = it }
                 TextButton({ app.browse("https://platform.claude.com/settings/keys") }) { Text(tr("Get a key")) }
+            } else if (provider == "gemini") {
+                Text(tr("Each question sends the closest parts of the guide, not all of it. Google offers a free tier, where it may use what you send to improve its products. In the EU, the UK and Switzerland, use a paid key."), color = quiet)
+                Secret(geminiKey, tr("Gemini API key")) { geminiKey = it }
+                Choices(Ask.GEMINI_MODELS.values.toList(), Ask.GEMINI_MODELS.keys.indexOf(geminiModel)) { geminiModel = Ask.GEMINI_MODELS.keys.elementAt(it) }
+                TextButton({ app.browse("https://aistudio.google.com/apikey") }) { Text(tr("Get a key")) }
             } else {
                 Text(tr("Works with Ollama, LM Studio and other servers with an OpenAI-style address. On your own computer it's free."), color = quiet)
                 OutlinedTextField(
@@ -159,9 +175,9 @@ fun AnswerSetupScreen(app: MainActivity) {
             }
             problem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Row {
-                Button({ save() }, enabled = !busy && if (claude) key.isNotBlank() else address.isNotBlank() && otherModel.isNotBlank()) { Text(if (busy) tr("Checking…") else tr("Check and save")) }
+                Button({ save() }, enabled = !busy && when (provider) { "claude" -> key.isNotBlank(); "gemini" -> geminiKey.isNotBlank(); else -> address.isNotBlank() && otherModel.isNotBlank() }) { Text(if (busy) tr("Checking…") else tr("Check and save")) }
                 if (Ask.ready(app)) TextButton({
-                    Accounts.set(app, Ask.PROVIDER to "", Ask.CLAUDE_KEY to "", Ask.OTHER_ADDRESS to "", Ask.OTHER_KEY to "")
+                    Accounts.set(app, Ask.PROVIDER to "", Ask.CLAUDE_KEY to "", Ask.GEMINI_KEY to "", Ask.OTHER_ADDRESS to "", Ask.OTHER_KEY to "")
                     app.back()
                 }) { Text(tr("Turn off")) }
             }

@@ -49,6 +49,13 @@ class AskTest {
         assertEquals(Reply("From the web: use the hookshot.", listOf(WebLink("A guide", "https://e.org/a"))), reply)
     }
 
+    @Test fun readsGeminisAnswer() {
+        fun read(json: String) = Ask.readGemini(org.json.JSONObject(json))
+        assertEquals("Go left [1].", read("""{"candidates":[{"content":{"parts":[{"text":"Hmm","thought":true},{"text":"Go left "},{"text":"[1]."}],"role":"model"},"finishReason":"STOP"}]}"""))
+        assertThrows(IOException::class.java) { read("""{"promptFeedback":{"blockReason":"SAFETY"}}""") }
+        assertThrows(IOException::class.java) { read("""{"candidates":[{"finishReason":"MAX_TOKENS","content":{}}]}""") }
+    }
+
     @Test fun completesServerAddresses() {
         assertEquals("http://pc:11434/v1/chat/completions", Ask.chatUrl("pc:11434"))
         assertEquals("https://x.example/api/v1/chat/completions", Ask.chatUrl("https://x.example/api/v1/"))

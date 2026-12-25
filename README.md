@@ -17,7 +17,7 @@ A free game guide reader for Android, made for two-screen handhelds such as the 
 - Shows what your own [RomM](https://romm.app) server knows about a game, and uses its covers, manuals and walkthroughs. It
   never downloads the games
 - Translates text and web guides on the device, and can keep the translation as its own guide
-- Answers questions from the open guide, with your own Claude key or a model on your own computer. Claude can also
+- Answers questions from the open guide, with your own Claude or Gemini key or a model on your own computer. Claude can also
   search the web if you turn that on
 - Saves guides from the web for reading offline, including guides spread over several pages
 - Goes to your preferred guide site when a game has no guides yet, and can save the guide you open there by itself, or

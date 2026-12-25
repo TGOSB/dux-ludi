@@ -21,15 +21,18 @@ data class Reply(val text: String, val links: List<WebLink> = emptyList())
 
 /** Answers questions from the open guide with the AI service the person set up. */
 object Ask {
-    const val PROVIDER = "aiProvider" // "claude" or "other"
+    const val PROVIDER = "aiProvider" // "claude", "gemini" or "other"
     const val CLAUDE_KEY = "claudeKey"
     const val CLAUDE_MODEL = "claudeModel"
     const val CLAUDE_WEB = "claudeWeb" // "yes" if it may search the web
+    const val GEMINI_KEY = "geminiKey"
+    const val GEMINI_MODEL = "geminiModel"
     const val OTHER_ADDRESS = "otherAddress"
     const val OTHER_KEY = "otherKey"
     const val OTHER_MODEL = "otherModel"
 
     val CLAUDE_MODELS = linkedMapOf("claude-opus-5-6" to "Opus 5.6", "claude-sonnet-5-6" to "Sonnet 5.6", "claude-haiku-5-5" to "Haiku 5.5")
+    val GEMINI_MODELS = linkedMapOf("gemini-3.8-flash" to "3.8 Flash", "gemini-3.5-flash-lite" to "3.5 Flash-Lite")
 
     /** About 7,000 tokens. Sending only the closest passages keeps a question cheap, and fits small home models. */
     private const val ROOM = 28_000
@@ -45,6 +48,7 @@ object Ask {
 
     fun ready(c: Context) = when (Accounts.get(c, PROVIDER)) {
         "claude" -> Accounts.get(c, CLAUDE_KEY).isNotEmpty()
+        "gemini" -> Accounts.get(c, GEMINI_KEY).isNotEmpty()
         "other" -> Accounts.get(c, OTHER_ADDRESS).isNotEmpty()
         else -> false
     }
@@ -62,7 +66,9 @@ object Ask {
             val reply = claude(Accounts.get(c, CLAUDE_KEY), Accounts.get(c, CLAUDE_MODEL), INTRO + (if (web) WEB_TOO else GUIDE_ONLY) + STYLE, prompt, web)
             return Answer(reply.text, cited(reply.text, chosen), reply.links)
         }
-        val text = other(Accounts.get(c, OTHER_ADDRESS), Accounts.get(c, OTHER_KEY), Accounts.get(c, OTHER_MODEL), INTRO + GUIDE_ONLY + STYLE, prompt)
+        val rules = INTRO + GUIDE_ONLY + STYLE
+        val text = if (Accounts.get(c, PROVIDER) == "gemini") gemini(Accounts.get(c, GEMINI_KEY), Accounts.get(c, GEMINI_MODEL), rules, prompt)
+        else other(Accounts.get(c, OTHER_ADDRESS), Accounts.get(c, OTHER_KEY), Accounts.get(c, OTHER_MODEL), rules, prompt)
         return Answer(text, cited(text, chosen))
     }
 
@@ -164,6 +170,29 @@ object Ask {
         return Reply(texts.joinToString("") { it.getString("text") }.trim().ifEmpty { throw IOException(tr("Claude sent an empty answer")) }, links)
     }
 
+    /** Web search is left out, because Google wants its own search box shown with such answers. */
+    fun gemini(key: String, model: String, rules: String, prompt: String): String {
+        fun parts(text: String) = JSONArray().put(JSONObject().put("text", text))
+        val body = JSONObject().put("systemInstruction", JSONObject().put("parts", parts(rules)))
+            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts(prompt))))
+            .put("generationConfig", JSONObject().put("maxOutputTokens", 16000).put("thinkingConfig", JSONObject().put("thinkingLevel", "LOW")))
+        return readGemini(JSONObject(try {
+            Net.post("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent", mapOf("x-goog-api-key" to key), body.toString())
+        } catch (e: HttpProblem) {
+            // Google answers 400 to a wrong key, not 401.
+            throw IOException(if ("API_KEY_INVALID" in e.body) tr("{0} didn't accept the key", "Gemini") else explain(e, "Gemini"))
+        }))
+    }
+
+    fun readGemini(o: JSONObject): String {
+        val candidate = o.optJSONArray("candidates")?.optJSONObject(0)
+        val parts = candidate?.optJSONObject("content")?.optJSONArray("parts") ?: JSONArray()
+        val text = List(parts.length()) { parts.getJSONObject(it) }.filter { !it.optBoolean("thought") }.joinToString("") { it.optString("text") }.trim()
+        if (text.isNotEmpty()) return text
+        val declined = o.optJSONObject("promptFeedback")?.has("blockReason") == true || candidate?.optString("finishReason") in setOf("SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "RECITATION", "SPII")
+        throw IOException(if (declined) tr("Gemini declined to answer that") else tr("Gemini sent an empty answer"))
+    }
+
     /** Any server with an OpenAI-style address, such as Ollama or LM Studio on a home computer. */
     fun other(address: String, key: String, model: String, rules: String, prompt: String): String {
         val url = chatUrl(address)
@@ -198,7 +227,7 @@ object Ask {
 
     private fun explain(e: HttpProblem, who: String): String {
         val said = try {
-            JSONObject(e.body).let { it.optJSONObject("error")?.optString("message") ?: it.optString("error") }
+            JSONObject(e.body.trim().removeSurrounding("[", "]")).let { it.optJSONObject("error")?.optString("message") ?: it.optString("error") }
         } catch (_: org.json.JSONException) { "" }
         return when (e.code) {
             401, 403 -> tr("{0} didn't accept the key", who)
