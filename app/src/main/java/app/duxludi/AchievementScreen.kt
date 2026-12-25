@@ -112,7 +112,7 @@ suspend fun tryOnline(work: suspend () -> Unit): String? = try {
 } catch (e: java.net.SocketTimeoutException) {
     tr("The server took too long to answer")
 } catch (e: IOException) {
-    e.message ?: tr("The connection failed")
+    e.reason ?: tr("The connection failed")
 } catch (e: JSONException) {
     tr("The server's answer made no sense")
 }

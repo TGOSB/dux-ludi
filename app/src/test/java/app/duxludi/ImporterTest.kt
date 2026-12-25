@@ -2,6 +2,7 @@ package app.duxludi
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.InetAddress
@@ -32,5 +33,36 @@ class ImporterTest {
         assertTrue(Ask.isLocal("192.168.0.10"))
         assertFalse(Ask.isLocal("100.20.2.3"))
         assertFalse(Ask.isLocal("8.8.8.8"))
+    }
+
+    @Test fun stopsComicsThatWouldFillTheDevice() {
+        var free = 1L shl 40
+        var active = true
+        fun room(size: Long = 1L shl 30) = Comics.Room(size, { free }) { check(active) }
+        assertThrows(Unreadable::class.java) { room().skip(Long.MAX_VALUE) }
+        val slow = room()
+        assertThrows(Unreadable::class.java) { while (true) slow.take(1 shl 30) }
+        assertThrows(Unreadable::class.java) { room(600).take(300 shl 20) }
+        room(20 shl 20).take(300 shl 20)
+        room().skip(-1) // Not every archive says how big its files are.
+        val full = room()
+        full.take(1)
+        free = 0
+        assertThrows(NoRoom::class.java) { repeat(200) { full.take(128 * 1024) } }
+        active = false
+        assertThrows(IllegalStateException::class.java) { full.skip(0) }
+    }
+
+    @Test fun skipsHiddenMacFiles() {
+        assertTrue(PicturePages.isPicture("Map/Page 1.JPG"))
+        assertFalse(PicturePages.isPicture("Map/._Page 1.JPG"))
+        assertFalse(PicturePages.isPicture("__MACOSX/Map/Page 1.jpg"))
+    }
+
+    @Test fun damagedZipIsUnreadable() {
+        val file = java.io.File.createTempFile("guide", null)
+        file.writeBytes("PK\u0003\u0004 cut off".toByteArray())
+        assertThrows(Unreadable::class.java) { Importer.fromFile(file, "a.cbz", null, "1", "g") }
+        file.delete()
     }
 }

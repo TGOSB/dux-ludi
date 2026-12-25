@@ -142,7 +142,7 @@ object Manuals {
             val raw = File(dir, "import")
             val path = name.split('/').joinToString("/") { Net.encode(it).replace("+", "%20") }
             Net.download("$SITE/download/${hit.id}/$path", raw) { if (size > 0) progress(it.toFloat() / size) }
-            return Importer.fromFile(raw, name.substringAfterLast('/'), null, id, gameId).copy(
+            return Importer.fromFile(raw, name.substringAfterLast('/'), null, id, gameId) { progress(1f) }.copy(
                 title = if (hit.console.isEmpty()) hit.title else tr("Manual") + " · " + hit.console, source = "$SITE/details/${hit.id}",
             )
         } catch (e: Exception) {

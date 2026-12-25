@@ -191,7 +191,7 @@ class PicturePages(file: File, private val sources: List<() -> InputStream>, pri
         private fun pictures(zip: ZipFile) = zip.entries().asSequence().filter { !it.isDirectory && isPicture(it.name) }
 
         /** Whether [path] in a comic is a page. Macs add hidden files that only look like one. */
-        fun isPicture(path: String) = PICTURE.matches(path) && "__MACOSX" !in path
+        fun isPicture(path: String) = PICTURE.matches(path) && "__MACOSX" !in path && !path.substringAfterLast('/').startsWith("._")
 
         fun hasPictures(file: File) = open(file).use { pictures(it).any() }
 

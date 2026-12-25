@@ -339,6 +339,7 @@
  "This device won't open another window": "Cet appareil ne permet pas d'ouvrir une autre fenêtre",
  "This device won't open the app on the other screen": "Cet appareil ne permet pas d'ouvrir l'application sur l'autre écran",
  "This file could not be opened. It may be damaged or need a password.": "Ce fichier n'a pas pu être ouvert. Il est peut-être endommagé ou protégé par un mot de passe.",
+ "This file is too big to open": "Ce fichier est trop gros pour être ouvert",
  "This file is not a Dux Ludi backup": "Ce fichier n'est pas une sauvegarde de Dux Ludi",
  "This game has no achievements yet.": "Ce jeu n'a pas encore de succès.",
  "This game's checklist is empty. Add to it from the game's page.": "La liste de tâches de ce jeu est vide. Complétez-la depuis la page du jeu.",
