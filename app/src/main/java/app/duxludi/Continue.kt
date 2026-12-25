@@ -100,12 +100,14 @@ object Continue {
             val uses = wanted.associateWith { w -> passages.indices.count { w in bodies[it] || w in titles[it] } }
             val rarity = uses.mapValues { ln((passages.size + 1.0) / (it.value + 0.5)) }
             val rare = uses.filterValues { it <= maxOf(1, passages.size / RARE) }.keys
+            val named = passages.indices.filter { i -> titles[i].isNotEmpty() && all.containsAll(titles[i]) && titles[i].any { it in rarity } }.toSet()
             val scores = passages.indices.map { i ->
-                wanted.sumOf { w ->
+                // "Rescue the maiden from the Swamp Palace" means the section called that, however often others speak of maidens.
+                (if (i in named) NAMED * titles[i].sumOf { rarity[it] ?: 0.0 } else 0.0) + wanted.sumOf { w ->
                     rarity.getValue(w) * ((bodies[i][w] ?: 0).coerceAtMost(3) + (if (w in titles[i]) 3 else 0) + if (w in parentWords[i]) 1 else 0)
                 }
             }
-            return passages.indices.filter { convincing(it, rare) }.sortedByDescending { scores[it] }
+            return passages.indices.filter { it in named || convincing(it, rare) }.sortedByDescending { scores[it] }
                 .map { i -> Lead(listOfNotNull(parents[i], passages[i].title).distinct().joinToString(", "), start(i)) }.distinctBy { it.title }.take(MOST)
         }
 
@@ -118,6 +120,9 @@ object Continue {
 
     /** A word tells something if no more than one passage in this many has it. */
     private const val RARE = 5
+
+    /** How much more a heading counts when the clue has all of it. */
+    private const val NAMED = 4
 }
 
 /** Looks for the person's place when the guide opens, and offers it once. Tapping is the only way to move. */

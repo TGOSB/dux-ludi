@@ -37,6 +37,12 @@ class ContinueTest {
         assertEquals("Ice Palace", found.spots[1].title)
     }
 
+    @Test fun prefersTheSectionNamedInFull() {
+        val sections = listOf(Entry("Village", 0, 1f), Entry("The plan laid out", 0, 2f), Entry("Swamp Palace", 0, 3f), Entry("Ice Palace", 0, 4f), Entry("Tower", 0, 5f), Entry("Lake", 0, 6f))
+        val texts = sections.map { Passage(it.title, if (it.position == 2f) "Each crystal holds a maiden. Rescue one maiden from every palace. A crystal glows." else "Go on.", it.position) }
+        assertEquals("Swamp Palace", Continue.match(null, listOf(earned(1, "Crystal in the Swamp", "Rescue the maiden from the Swamp Palace", "2026-12-24 01:00:00")), names, texts, sections)!!.spots[0].title)
+    }
+
     @Test fun tellsNumberedLevelsApart() {
         assertEquals("World 1-3", match("Mario in 1-3, 4 lives")!!.spots[0].title)
         assertEquals("World 1-2", match("Playing World 1-2")!!.spots[0].title)
