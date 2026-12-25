@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -39,10 +40,13 @@ object Updates {
         if (e.code == 404) null else throw e
     }
 
-    fun parse(text: String): Release? {
+    /** A release has a small file for arm64, which nearly every device is, and may have one named "universal" for all others. */
+    fun parse(text: String, arm64: Boolean = "arm64-v8a" in Build.SUPPORTED_ABIS): Release? {
         val o = JSONObject(text)
         val files = o.getJSONArray("assets")
-        val apk = List(files.length()) { files.getJSONObject(it) }.firstOrNull { it.getString("name").endsWith(".apk") } ?: return null
+        val apks = List(files.length()) { files.getJSONObject(it) }.filter { it.getString("name").endsWith(".apk") }
+        val (universal, small) = apks.partition { "universal" in it.getString("name") }
+        val apk = (if (arm64) small + universal else universal).firstOrNull() ?: return null
         return Release(
             o.getString("tag_name").removePrefix("v"), if (o.isNull("body")) "" else o.optString("body").trim(), apk.getString("browser_download_url"), apk.optLong("size"),
             if (apk.isNull("digest")) "" else apk.optString("digest").removePrefix("sha256:"),

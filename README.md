@@ -2,7 +2,7 @@
 
 A free game guide reader for Android, made for two-screen handhelds such as the AYN Thor. The name is Latin for "guide of the game".
 
-- Keeps guides by game: TXT, HTML, PDF, CBZ, XLSX and pictures
+- Keeps guides by game: TXT, HTML, PDF, comics (CBZ, CBR, CB7 and CBT), XLSX and pictures
 - Reflows old fixed-width text guides to fit the screen, and leaves maps and tables as they were
 - Finds sections, searches, bookmarks, and remembers your place
 - Draws, circles and labels things on maps, PDFs and comics
@@ -53,6 +53,8 @@ You need JDK 21, Gradle 9.6 or newer and the Android SDK (platform 37.2).
 
     gradle :app:testDebugUnitTest :app:assembleRelease
 
+That makes an app for arm64 devices. Add `-Puniversal` for one that also runs on 32-bit ARM and x86-64.
+
 Without your own key the APK is signed with your machine's debug key. To use a lasting key, set `DUXLUDI_KEYSTORE` to a
 PKCS12 file holding a key named `duxludi`, and `DUXLUDI_KEYSTORE_PASSWORD` to its password.
 
@@ -68,6 +70,9 @@ Guides belong to the people who wrote them. Save them for your own use and don't
 Dux Ludi is under the [MIT license](LICENSE). The toolbar icons in `app/src/main/java/app/duxludi/Look.kt` use paths from
 Google's [Material Icons](https://github.com/google/material-design-icons), which are under the
 [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0).
+
+CBR files are opened with [libarchive-android](https://github.com/zhanghai/libarchive-android), which is under the Apache
+License 2.0, and [libarchive](https://libarchive.org), which is under the BSD license.
 
 Translation uses Google's ML Kit, which the MIT license doesn't cover. It comes under
 [Google's own terms](https://developers.google.com/ml-kit/terms).

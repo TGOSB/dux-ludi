@@ -242,8 +242,7 @@ object Romm {
     /** Leaves out the parts of a list that only a gallery needs. */
     private const val SHORT = "with_char_index=false&with_filter_values=false&with_rom_id_index=false&with_files=false"
     private const val RESOURCES = "/assets/romm/resources/"
-    /** RomM also keeps CBR comics, which this app can't open. */
-    private val READABLE = setOf("pdf", "txt", "md", "html", "htm", "cbz")
+    private val READABLE = setOf("pdf", "txt", "md", "html", "htm", "cbz", "cbr", "cb7", "cbt")
 
     private fun folder(c: Context) = File(c.filesDir, "romm")
     private fun readOrNull(file: File) = try { parse(JSONObject(file.readText())) } catch (e: JSONException) { null }

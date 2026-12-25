@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Xml
+import me.zhanghai.android.libarchive.ArchiveException
 import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
 import java.io.File
@@ -54,6 +55,18 @@ object Importer {
             isZip -> {
                 // Word files and e-books are ZIP files too, but they aren't books of pictures.
                 if (extension in setOf("docx", "pptx", "odt", "epub", "apk", "jar") || !PicturePages.hasPictures(raw)) throw IOException(tr("{0} is not a kind of file Dux Ludi can read", name))
+                Kind.COMIC to "guide.cbz"
+            }
+            Comics.packed(head) -> {
+                val comic = File(raw.parentFile, "repacked")
+                val pages = try {
+                    Comics.repack(raw, comic)
+                } catch (e: ArchiveException) {
+                    throw IOException(tr("This file could not be opened. It may be damaged or need a password."), e)
+                }
+                if (pages == 0) throw IOException(tr("{0} is not a kind of file Dux Ludi can read", name))
+                raw.delete()
+                if (!comic.renameTo(raw)) throw IOException(tr("Could not save {0}", name))
                 Kind.COMIC to "guide.cbz"
             }
             isImage(head) -> Kind.IMAGE to "guide.img"

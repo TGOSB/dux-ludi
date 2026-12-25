@@ -38,9 +38,26 @@ game (
 
     @Test fun readsReleases() {
         val r = Updates.parse("""{"tag_name":"v0.10.0","body":null,"assets":[{"name":"notes.txt","browser_download_url":"x","size":1},
-            {"name":"dux-ludi-0.10.0.apk","browser_download_url":"https://e/d.apk","size":9,"digest":"sha256:ab"}]}""")!!
+            {"name":"dux-ludi-0.10.0.apk","browser_download_url":"https://e/d.apk","size":9,"digest":"sha256:ab"}]}""", arm64 = true)!!
         assertEquals(Release("0.10.0", "", "https://e/d.apk", 9, "ab"), r)
-        assertNull(Updates.parse("""{"tag_name":"v1","assets":[]}"""))
+        assertNull(Updates.parse("""{"tag_name":"v1","assets":[]}""", arm64 = true))
+    }
+
+    @Test fun picksTheFileForTheDevice() {
+        val small = """{"name":"dux-ludi-1.apk","browser_download_url":"small","size":1}"""
+        val universal = """{"name":"dux-ludi-1-universal.apk","browser_download_url":"universal","size":2}"""
+        fun pick(arm64: Boolean, vararg files: String) = Updates.parse("""{"tag_name":"v1","body":null,"assets":[${files.joinToString(",")}]}""", arm64)?.url
+        assertEquals("small", pick(true, universal, small))
+        assertEquals("universal", pick(false, small, universal))
+        assertEquals("universal", pick(true, universal))
+        assertNull(pick(false, small))
+    }
+
+    @Test fun knowsPackedComics() {
+        assertTrue(Comics.packed("Rar!\u001a\u0007".toByteArray()))
+        assertTrue(Comics.packed(ByteArray(257) + "ustar".toByteArray()))
+        assertFalse(Comics.packed("Rar! A text guide".toByteArray()))
+        assertFalse(Comics.packed(ByteArray(0)))
     }
 
     @Test fun comparesVersionsAsNumbers() {

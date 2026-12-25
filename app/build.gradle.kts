@@ -20,8 +20,8 @@ android {
         targetSdk = 36
         versionCode = 11
         versionName = "0.9.1"
-        // Every two-screen handheld is arm64. Add x86_64 with -Pemulator to test in an emulator.
-        ndk { abiFilters += if (project.hasProperty("emulator")) listOf("arm64-v8a", "x86_64") else listOf("arm64-v8a") }
+        // Every two-screen handheld is arm64. -Puniversal makes the bigger file for older devices, Chromebooks and emulators.
+        ndk { abiFilters += if (project.hasProperty("universal")) listOf("arm64-v8a", "armeabi-v7a", "x86_64") else listOf("arm64-v8a") }
     }
     buildTypes {
         release {
@@ -43,6 +43,7 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
+    implementation("me.zhanghai.android.libarchive:library:1.1.7")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

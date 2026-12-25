@@ -19,7 +19,7 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
-enum class Kind(val label: String) { TEXT("TXT"), HTML("Web page"), PDF("PDF"), COMIC("CBZ"), IMAGE("Image"), /** A web address, opened in the app's browser. */ LINK("Link") }
+enum class Kind(val label: String) { TEXT("TXT"), HTML("Web page"), PDF("PDF"), COMIC("Comic"), IMAGE("Image"), /** A web address, opened in the app's browser. */ LINK("Link") }
 
 data class Game(val id: String, val name: String, val cover: String? = null, val opened: Long = 0, /** Keys of other titles this game goes by. */ val roms: List<String> = emptyList(),
     /** This game's number on RetroAchievements. */ val retroId: Int? = null, /** Don't guess the number; the last guess was wrong. */ val retroAsk: Boolean = false,
@@ -28,7 +28,7 @@ data class Game(val id: String, val name: String, val cover: String? = null, val
 data class CheckItem(val text: String, val done: Boolean)
 
 /**
- * [position] is a source line for text, a page plus fraction for PDF and CBZ, and a 0..1 fraction for web pages.
+ * [position] is a source line for text, a page plus fraction for PDFs and comics, and a 0..1 fraction for web pages.
  * Null text settings fall back to the app-wide ones.
  */
 data class Guide(

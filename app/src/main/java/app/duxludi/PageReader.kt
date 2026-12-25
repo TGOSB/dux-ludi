@@ -188,7 +188,10 @@ class PicturePages(file: File, private val sources: List<() -> InputStream>, pri
         /** Older comics don't always store their file names as UTF-8. */
         private fun open(file: File) = try { ZipFile(file) } catch (e: IOException) { ZipFile(file, Charsets.ISO_8859_1) } catch (e: IllegalArgumentException) { ZipFile(file, Charsets.ISO_8859_1) }
 
-        private fun pictures(zip: ZipFile) = zip.entries().asSequence().filter { !it.isDirectory && PICTURE.matches(it.name) && "__MACOSX" !in it.name }
+        private fun pictures(zip: ZipFile) = zip.entries().asSequence().filter { !it.isDirectory && isPicture(it.name) }
+
+        /** Whether [path] in a comic is a page. Macs add hidden files that only look like one. */
+        fun isPicture(path: String) = PICTURE.matches(path) && "__MACOSX" !in path
 
         fun hasPictures(file: File) = open(file).use { pictures(it).any() }
 
