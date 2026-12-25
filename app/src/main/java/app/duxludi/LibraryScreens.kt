@@ -329,6 +329,7 @@ fun GameScreen(app: MainActivity, gameId: String) {
                 val tasks = Library.checklist(gameId)
                 LinkRow(tr("Checklist"), if (tasks.isEmpty()) tr("Empty") else tr("{0} of {1} done", tasks.count { it.done }, tasks.size)) { app.go(Place.Tasks(gameId)) }
                 AchievementsRow(app, game)
+                AboutRow(app, game)
             }
             if (guides.isEmpty()) item { PanelNote(tr("No guides yet.")) }
             items(guides, key = { it.id }) { GuideRow(app, it) }
@@ -461,6 +462,11 @@ fun PreferencesScreen(app: MainActivity) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (retro.isEmpty()) tr("RetroAchievements: connect from any game's page") else "RetroAchievements: $retro", Modifier.weight(1f))
                 if (retro.isNotEmpty()) TextButton({ Retro.disconnect(app); retro = "" }) { Text(tr("Disconnect")) }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                val romm = Romm.address(app)
+                Text(if (romm.isEmpty()) tr("RomM: your own game library server") else "RomM: ${romm.substringAfter("://")}", Modifier.weight(1f))
+                TextButton({ app.go(Place.RommSetup) }) { Text(if (romm.isEmpty()) tr("Set up") else tr("Change")) }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(tr("Answers from guides"), Modifier.weight(1f))

@@ -43,6 +43,8 @@ sealed interface Place {
     data class Tasks(val gameId: String) : Place
     data class Achievements(val gameId: String) : Place
     data class Manuals(val gameId: String) : Place
+    data class About(val gameId: String) : Place
+    data object RommSetup : Place
     data object AllManuals : Place
     data object AnswerSetup : Place
     data class Web(val gameId: String, /** Where to start, for a saved link. */ val url: String? = null, /** Start at the preferred source. */ val preferred: Boolean = false) : Place
@@ -150,6 +152,8 @@ class MainActivity : ComponentActivity() {
                         is Place.Tasks -> ChecklistScreen(this@MainActivity, place.gameId)
                         is Place.Achievements -> AchievementsScreen(this@MainActivity, place.gameId)
                         is Place.Manuals -> ManualScreen(this@MainActivity, place.gameId)
+                        is Place.About -> AboutScreen(this@MainActivity, place.gameId)
+                        Place.RommSetup -> RommSetupScreen(this@MainActivity)
                         Place.AllManuals -> AllManualsScreen(this@MainActivity)
                         Place.AnswerSetup -> AnswerSetupScreen(this@MainActivity)
                         is Place.Web -> WebScreen(this@MainActivity, place.gameId, place.url, place.preferred)
@@ -237,7 +241,7 @@ class MainActivity : ComponentActivity() {
         val place = places.last()
         val moved = Screens.open(
             this, target, (place as? Place.Reading)?.guideId,
-            (place as? Place.OfGame)?.id ?: (place as? Place.Tasks)?.gameId ?: (place as? Place.Web)?.gameId ?: (place as? Place.Achievements)?.gameId ?: (place as? Place.Manuals)?.gameId ?: (place as? Place.Cover)?.gameId,
+            (place as? Place.OfGame)?.id ?: (place as? Place.Tasks)?.gameId ?: (place as? Place.Web)?.gameId ?: (place as? Place.Achievements)?.gameId ?: (place as? Place.Manuals)?.gameId ?: (place as? Place.Cover)?.gameId ?: (place as? Place.About)?.gameId,
         )
         if (moved) finishAndRemoveTask() else say(tr("This device won't open the app on the other screen"))
     }

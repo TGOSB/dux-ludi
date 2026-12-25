@@ -1,5 +1,10 @@
 package app.duxludi
 
+import org.json.JSONException
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CoroutineScope
+import android.widget.Toast
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,9 +40,9 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -156,7 +161,11 @@ private fun about(hit: ManualHit) = listOfNotNull(
 object ManualRun {
     enum class State { WAITING, SAVING, SAVED, FAILED }
 
-    class Row(val game: Game, val choices: List<ManualHit>) {
+    /** Stands for the manual on the person's RomM server, among the choices from the app's list. */
+    private const val ROMM = "RomM"
+
+    class Row(val game: Game, val listed: List<ManualHit>) {
+        var choices by mutableStateOf(listed)
         /** Games that came out on several consoles start without a choice, because the wrong manual is worse than none. */
         var choice by mutableStateOf(choices.singleOrNull())
         var state by mutableStateOf(State.WAITING)
@@ -178,36 +187,67 @@ object ManualRun {
         if (job != null) return
         val old = rows.associateBy { it.game.id }
         rows.clear()
-        rows += fresh.map { row -> old[row.game.id]?.takeIf { it.game == row.game && it.choices == row.choices && it.state == State.WAITING } ?: row }
+        rows += fresh.map { row -> old[row.game.id]?.takeIf { it.game.name == row.game.name && it.listed == row.listed && it.state == State.WAITING } ?: row }
+    }
+
+    /** Asks the person's RomM server about every game, one after another. Its manual comes first, and is chosen unless the person chose another. */
+    suspend fun askRomm(app: MainActivity) {
+        if (!Romm.connected(app)) return
+        var failed = 0
+        for (row in rows.toList()) {
+            if (row.choices.any { it.id == ROMM } || row.state == State.SAVED) continue
+            val id = row.game.id
+            if (Library.game(id)?.rommId !in Romm.info) {
+                val problem = tryOnline { Romm.load(app, id) }
+                // One odd game shouldn't hide the manuals of the rest, but a server that is off should end this soon.
+                if (problem == null) failed = 0 else if (++failed == 3) return app.say(problem) else continue
+            }
+            if (row.choices.any { it.id == ROMM }) continue // The other window was faster.
+            val manual = Romm.manualOf(id) ?: continue
+            val hit = ManualHit(ROMM, manual.title, manual.bytes, ROMM, file = manual.path)
+            val untouched = row.choice == row.listed.singleOrNull()
+            row.choices = listOf(hit) + row.listed
+            if (untouched && row.state == State.WAITING) row.choice = hit
+        }
     }
 
     fun chosen() = rows.filter { it.choice != null && it.state != State.SAVED }
 
-    fun start(app: MainActivity) {
+    /** Outlives the window that started it, which closes when it moves to the other screen. Not "immediate", so that [job] is set before the work can end. */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    fun start(c: Context) {
         if (job != null) return
+        val app = c.applicationContext
+        fun say(message: String) = Toast.makeText(app, message, Toast.LENGTH_LONG).show()
         val todo = chosen()
-        job = app.lifecycleScope.launch {
+        job = scope.launch {
             try {
                 var failed = 0
                 for (row in todo) {
                     val hit = row.choice ?: continue
                     if (Library.game(row.game.id) == null) continue
+                    if (Library.guidesOf(row.game.id).any(Manuals::isManual)) { row.state = State.SAVED; continue } // Saved by hand in the meantime.
                     row.progress = 0f
                     row.state = State.SAVING
                     try {
-                        save(row, hit)
+                        save(app, row, hit)
                         row.state = State.SAVED
                         failed = 0
                     } catch (e: HttpProblem) {
                         row.state = State.FAILED
-                        if (e.code == 429) return@launch app.say(tr("The Internet Archive asks for a break. Try again in a few minutes."))
+                        if (e.code == 429) return@launch say(tr("The Internet Archive asks for a break. Try again in a few minutes."))
+                        if (e.code >= 500 && ++failed == 3) return@launch say(tr("The connection failed"))
                     } catch (e: IOException) {
                         row.state = State.FAILED
-                        if (++failed == 3) return@launch app.say(tr("The connection failed"))
+                        if ("ENOSPC" in e.message.orEmpty()) return@launch say(tr("There is no room left on this device"))
+                        if (++failed == 3) return@launch say(tr("The connection failed"))
+                    } catch (e: JSONException) { // The archive's page about this one is broken. The next may be fine.
+                        row.state = State.FAILED
                     }
-                    delay(1000) // The archive asks automatic downloads to go slowly.
+                    if (hit.id != ROMM) delay(1000) // The archive asks automatic downloads to go slowly.
                 }
-                app.say(tr("{0} manuals saved", todo.count { it.state == State.SAVED }))
+                say(tr("{0} manuals saved", todo.count { it.state == State.SAVED }))
             } finally {
                 rows.filter { it.state == State.SAVING }.forEach { it.state = State.WAITING }
                 job = null
@@ -215,8 +255,9 @@ object ManualRun {
         }
     }
 
-    private suspend fun save(row: Row, hit: ManualHit) {
-        val guide = withContext(Dispatchers.IO) { Manuals.download(hit, row.game.id) { ensureActive(); row.progress = it } }
+    private suspend fun save(c: Context, row: Row, hit: ManualHit) {
+        val guide = if (hit.id == ROMM) coroutineScope { Romm.manual(c, row.game) { ensureActive(); row.progress = it } } ?: throw IOException(tr("RomM doesn't have that any more"))
+        else withContext(Dispatchers.IO) { Manuals.download(hit, row.game.id) { ensureActive(); row.progress = it } }
         if (Library.game(row.game.id) != null) Library.add(guide) else withContext(Dispatchers.IO) { Library.guideDir(guide.id).deleteRecursively() }
     }
 
@@ -228,7 +269,7 @@ fun AllManualsScreen(app: MainActivity) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     var ready by remember { mutableStateOf(ManualRun.job != null) }
     var choosing by remember { mutableStateOf<ManualRun.Row?>(null) }
-    LaunchedEffect(Unit) { ManualRun.look(app); ready = true }
+    LaunchedEffect(Unit) { ManualRun.look(app); ready = true; ManualRun.askRomm(app) }
     Column(Modifier.fillMaxSize()) {
         Header(tr("Manuals for all games"), { app.back() })
         if (!ready) return@Column PanelNote(tr("Searching…"))

@@ -188,7 +188,10 @@ object Ask {
         }
     }
 
-    private fun isLocal(host: String) = InetAddress.getAllByName(host).all { it.isSiteLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || isHomeIpv6(it.address) }
+    fun isLocal(host: String) = InetAddress.getAllByName(host).all { it.isSiteLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || isHomeIpv6(it.address) || isPrivateNet(it.address) }
+
+    /** 100.64.0.0 to 100.127.255.255, which Tailscale uses. The internet doesn't carry these. */
+    fun isPrivateNet(address: ByteArray) = address.size == 4 && address[0].toInt() == 100 && (address[1].toInt() and 0xC0) == 0x40
 
     /** Home networks use IPv6 addresses that start with fc or fd, which Java doesn't count as local. */
     fun isHomeIpv6(address: ByteArray) = address.size == 16 && (address[0].toInt() and 0xFE) == 0xFC

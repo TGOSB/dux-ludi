@@ -131,7 +131,7 @@ object Manuals {
     }
 
     /** Whether [guide] is a manual that this app got, or one that says so itself. */
-    fun isManual(guide: Guide) = guide.source?.startsWith("$SITE/") == true || "manual" in guide.title.lowercase() || guide.title.startsWith(tr("Manual"))
+    fun isManual(guide: Guide) = guide.source?.startsWith("$SITE/") == true || guide.source?.startsWith(RommDocument.MANUAL) == true || "manual" in guide.title.lowercase() || guide.title.startsWith(tr("Manual"))
 
     /** Blocks until the manual is saved. [progress] gets a 0..1 fraction, and throws to stop. */
     fun download(hit: ManualHit, gameId: String, progress: (Float) -> Unit): Guide {

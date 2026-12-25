@@ -31,6 +31,8 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONException
+import java.io.IOException
 
 /** A place to look for guides. [saves] says whether the app may save a guide there as soon as the person opens it. */
 class Source(val id: String, val name: String, val about: String, val saves: Boolean = false, val search: (String) -> String)
@@ -112,6 +114,12 @@ object Sources {
         }
         app.lifecycleScope.launch {
             tryOnline {
+                // The person's own server knows best. If it can't be reached, the archive may still have one.
+                val own = try { Romm.manual(app, game) {} } catch (e: IOException) { null } catch (e: JSONException) { null }
+                if (own != null) {
+                    if (Library.game(game.id) != null) Library.add(own)
+                    return@tryOnline app.say(tr("Saved \"{0}\"", own.title))
+                }
                 val hits = withContext(Dispatchers.IO) { ManualIndex.find(app, game, Lang.locale.language) }
                 if (hits.size > 1) return@tryOnline app.say(tr("{0} came out on several consoles. Choose its manual with Find manual.", game.name))
                 val guide = withContext(Dispatchers.IO) { (hits.firstOrNull() ?: sureManual(game.name, Manuals.search(game.name)))?.let { Manuals.download(it, game.id) {} } }

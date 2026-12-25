@@ -124,7 +124,7 @@ object Covers {
 
 @Composable
 fun CoverScreen(app: MainActivity, gameId: String) {
-    val game = Library.game(gameId) ?: return
+    val game = Library.game(gameId) ?: return LaunchedEffect(Unit) { app.back() }
     val memory = remember { app.getSharedPreferences("covers", Context.MODE_PRIVATE) }
     var system by rememberSaveable { mutableStateOf(memory.getString("system", null)) }
     var words by rememberSaveable { mutableStateOf(game.name) }
@@ -142,6 +142,8 @@ fun CoverScreen(app: MainActivity, gameId: String) {
     LaunchedEffect(asked) {
         if (ScreenScraper.ready(app)) tryOnline { scraped = withContext(Dispatchers.IO) { ScreenScraper.search(app, asked) } }?.let(app::say)
     }
+    LaunchedEffect(gameId) { if (Romm.connected(app)) tryOnline { Romm.load(app, gameId) } }
+    val own = game.rommId?.let { Romm.info[it] }?.cover.orEmpty().let { if (it.isEmpty()) "" else Romm.url(Romm.address(app), it) }
     LaunchedEffect(system) {
         names = null
         val s = system ?: return@LaunchedEffect
@@ -170,9 +172,10 @@ fun CoverScreen(app: MainActivity, gameId: String) {
         Header(tr("Find a cover"), { app.back() }) { if (system != null) TextButton({ system = null }) { Text(tr("Change system")) } }
         val s = system
         if (s == null) {
-            if (scraped.isNotEmpty()) {
-                Text(tr("From ScreenScraper"), Modifier.padding(16.dp, 4.dp), color = quiet)
+            if (scraped.isNotEmpty() || own.isNotEmpty()) {
+                Text(if (own.isEmpty()) tr("From ScreenScraper") else tr("Found for this game"), Modifier.padding(16.dp, 4.dp), color = quiet)
                 LazyRow(contentPadding = PaddingValues(16.dp, 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (own.isNotEmpty()) item { CoverChoice(tr("From your RomM server"), own, Modifier.width(118.dp)) { use(own) } }
                     items(scraped, key = { it.id }) { ScreenScraperChoice(it, Modifier.width(118.dp)) { use(it) } }
                 }
             }
@@ -194,10 +197,11 @@ fun CoverScreen(app: MainActivity, gameId: String) {
         when {
             problem != null -> PanelNote(problem!!)
             covers == null -> PanelNote(tr("Getting the list of games…"))
-            covers.isEmpty() && boxArt.isEmpty() && scraped.isEmpty() -> PanelNote(tr("No games with those words. Try fewer, or change the system."))
+            covers.isEmpty() && own.isEmpty() && boxArt.isEmpty() && scraped.isEmpty() -> PanelNote(tr("No games with those words. Try fewer, or change the system."))
             else -> LazyVerticalGrid(
                 GridCells.Adaptive(118.dp), contentPadding = PaddingValues(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                if (own.isNotEmpty()) item { CoverChoice(tr("From your RomM server"), own) { use(own) } }
                 if (boxArt.isNotEmpty()) item { CoverChoice(tr("From RetroAchievements"), boxArt) { use(boxArt) } }
                 items(scraped, key = { "screenscraper " + it.id }) { ScreenScraperChoice(it) { use(it) } }
                 items(covers, key = { it }) { name -> Covers.address(s, name).let { CoverChoice(name, it) { use(it) } } }
@@ -213,7 +217,7 @@ private fun ScreenScraperChoice(cover: ScreenScraper.Cover, modifier: Modifier =
 }
 
 @Composable
-private fun CoverChoice(name: String, address: String, onClick: () -> Unit) = Column(Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
+private fun CoverChoice(name: String, address: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Column(modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick)) {
     WebPicture(address, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(6.dp)))
     Text(name, Modifier.padding(vertical = 6.dp), maxLines = 3, overflow = TextOverflow.Ellipsis, fontSize = 13.sp, lineHeight = 17.sp)
 }
