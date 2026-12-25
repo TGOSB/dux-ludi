@@ -17,6 +17,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.ln
 
@@ -37,8 +39,10 @@ object Continue {
     suspend fun find(c: Context, game: Game, passages: List<Passage>, contents: List<Entry>): Whereabouts? {
         val id = game.retroId ?: return null
         var status: String? = null
-        tryOnline { status = Retro.status(c, id) }
-        tryOnline { Retro.load(c, id) }
+        coroutineScope {
+            launch { tryOnline { status = Retro.status(c, id) } }
+            launch { tryOnline { Retro.load(c, id) } }
+        }
         val progress = Retro.progress[id]
         return withContext(Dispatchers.Default) { match(status, progress?.achievements.orEmpty(), listOf(game.name, progress?.title.orEmpty()), passages, contents) }
     }
@@ -125,7 +129,7 @@ object Continue {
     private const val NAMED = 4
 }
 
-/** Looks for the person's place when the guide opens, and offers it once. Tapping is the only way to move. */
+/** Looks for the person's place when the guide opens, and offers it until they answer. Tapping is the only way to move. */
 @Composable
 fun ContinueWatch(app: MainActivity, guide: Guide, state: ReaderState) {
     val ready = state.contents.isNotEmpty()
@@ -144,24 +148,27 @@ suspend fun ReaderState.findPlace(app: MainActivity, guide: Guide, asked: Boolea
         }
     }
     val found = Continue.find(app, game, passages(), contents)
-    val memory = app.getSharedPreferences("continue", Context.MODE_PRIVATE)
     val first = found?.spots?.first()
     when {
         first == null -> if (asked) app.say(if (game.retroId == null) tr("Pick this game under Achievements first") else tr("Nothing in this guide matches your progress"))
         asked -> whereabouts = found
-        // Already there, or already offered.
+        // Already there, or already answered.
         contents.getOrNull(current)?.let { first.title == it.title || first.title.endsWith(", ${it.title}") } == true -> {}
-        memory.getString(guide.id, null) == first.title -> {}
-        else -> {
-            memory.edit().putString(guide.id, first.title).apply()
-            whereabouts = found
-        }
+        answers(app).getString(guide.id, null) == first.title -> {}
+        else -> whereabouts = found
     }
 }
 
+/** The first section offered for each guide when the person last tapped one or closed the offer. */
+private fun answers(c: Context) = c.getSharedPreferences("continue", Context.MODE_PRIVATE)
+
 @Composable
-fun ContinueBar(state: ReaderState) {
+fun ContinueBar(app: MainActivity, guide: Guide, state: ReaderState) {
     val found = state.whereabouts ?: return
+    fun answer() {
+        answers(app).edit().putString(guide.id, found.spots.first().title).apply()
+        state.whereabouts = null
+    }
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxWidth().raised().padding(bottom = 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -169,10 +176,10 @@ fun ContinueBar(state: ReaderState) {
                 Text(tr("Continue from"), fontWeight = FontWeight.Bold)
                 Text(tr("RetroAchievements: {0}", found.because), color = quiet, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            Tool(Icons.Close, tr("Dismiss")) { state.whereabouts = null }
+            Tool(Icons.Close, tr("Dismiss")) { answer() }
         }
         found.spots.forEach { spot ->
-            TextButton({ state.whereabouts = null; state.jump(spot.position) }, Modifier.padding(horizontal = 4.dp)) {
+            TextButton({ answer(); state.jump(spot.position) }, Modifier.padding(horizontal = 4.dp)) {
                 Text(spot.title, Modifier.fillMaxWidth(), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

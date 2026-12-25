@@ -217,7 +217,7 @@ fun ReaderScreen(app: MainActivity, guideId: String) {
             state.error?.let { Text(it, Modifier.align(Alignment.Center).padding(24.dp), color = MaterialTheme.colorScheme.onSurface) }
         }
         state.notice?.let { Text(it, Modifier.fillMaxWidth().raised().padding(16.dp, 10.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp) }
-        if (!state.panelOpen && !state.markup.on) ContinueBar(state)
+        if (!state.panelOpen && !state.markup.on) ContinueBar(app, guide, state)
         if (state.panelOpen && state.panel != ReaderState.Panel.Search) {
             Panel(state, guide, app, Modifier.fillMaxWidth().weight(1.4f, fill = false))
         }
