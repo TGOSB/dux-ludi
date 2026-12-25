@@ -359,7 +359,7 @@ suspend fun importAll(app: MainActivity, uris: List<Uri>, gameId: String): Guide
             Library.add(guide)
             last = guide
         } catch (e: IOException) {
-            app.say(e.message ?: tr("A file could not be added"))
+            app.say(e.reason ?: tr("A file could not be added"))
         } catch (e: SecurityException) {
             app.say(tr("The other app did not allow that file to be read"))
         }

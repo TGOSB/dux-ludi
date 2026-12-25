@@ -9,10 +9,19 @@ import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserException
 import java.io.File
 import java.io.IOException
+import java.util.zip.ZipException
 import java.util.zip.ZipFile
 
 /** The file arrived but can't be opened, so trying again won't help. */
 class Unreadable(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+class NoRoom : IOException(tr("There is no room left on this device"))
+
+/** Whether the device is full. Android only says so inside its own message. */
+val IOException.isFull get() = this is NoRoom || "ENOSPC" in message.orEmpty()
+
+/** What to tell the person, or null if nothing is known. */
+val IOException.reason get() = if (isFull) tr("There is no room left on this device") else message
 
 /** Copies files into the library and works out what kind of guide they are. */
 object Importer {
@@ -36,8 +45,8 @@ object Importer {
         }
     }
 
-    /** [raw] must already be inside the guide's folder. It is renamed to its final name. */
-    fun fromFile(raw: File, name: String, mime: String?, id: String, gameId: String, source: String? = null): Guide {
+    /** [raw] must already be inside the guide's folder. It is renamed to its final name. Converting a comic can take a while: [alive] is called all along, and throws to stop. */
+    fun fromFile(raw: File, name: String, mime: String?, id: String, gameId: String, source: String? = null, alive: () -> Unit = {}): Guide {
         val head = raw.inputStream().use { s -> ByteArray(512).let { b -> b.copyOf(s.read(b).coerceAtLeast(0)) } }
         val extension = name.substringAfterLast('.', "").lowercase()
         val title = name.substringBeforeLast('.').replace('_', ' ').ifBlank { "Guide" }
@@ -50,6 +59,8 @@ object Importer {
                     ZipFile(raw).use { Spreadsheet.toHtml(it) }
                 } catch (e: XmlPullParserException) {
                     throw Unreadable(tr("{0} is damaged", name), e)
+                } catch (e: ZipException) {
+                    throw Unreadable(tr("{0} is damaged", name), e)
                 }
                 File(raw.parentFile, "index.html").writeText(html)
                 raw.delete()
@@ -57,19 +68,19 @@ object Importer {
             }
             isZip -> {
                 // Word files and e-books are ZIP files too, but they aren't books of pictures.
-                if (extension in setOf("docx", "pptx", "odt", "epub", "apk", "jar") || !PicturePages.hasPictures(raw)) throw Unreadable(tr("{0} is not a kind of file Dux Ludi can read", name))
+                val pictures = try { PicturePages.hasPictures(raw) } catch (e: ZipException) { throw Unreadable(tr("{0} is damaged", name), e) }
+                if (extension in setOf("docx", "pptx", "odt", "epub", "apk", "jar") || !pictures) throw Unreadable(tr("{0} is not a kind of file Dux Ludi can read", name))
                 Kind.COMIC to "guide.cbz"
             }
-            Comics.packed(head) -> {
+            Comics.packed(head) || extension == "cbt" -> { // Old TAR files have no mark.
                 val comic = File(raw.parentFile, "repacked")
                 val pages = try {
-                    Comics.repack(raw, comic)
+                    Comics.repack(raw, comic, alive)
                 } catch (e: ArchiveException) {
-                    if ("solid" in e.message.orEmpty()) throw Unreadable(tr("This is an old kind of RAR file that Dux Ludi can't open. Convert it to CBZ first."), e)
+                    if ("solid archive support" in e.message.orEmpty()) throw Unreadable(tr("This is an old kind of RAR file that Dux Ludi can't open. Convert it to CBZ first."), e)
                     throw Unreadable(tr("This file could not be opened. It may be damaged or need a password."), e)
                 }
                 if (pages == 0) throw Unreadable(tr("{0} is not a kind of file Dux Ludi can read", name))
-                raw.delete()
                 if (!comic.renameTo(raw)) throw IOException(tr("Could not save {0}", name))
                 Kind.COMIC to "guide.cbz"
             }

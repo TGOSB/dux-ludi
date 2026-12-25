@@ -47,6 +47,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -358,7 +359,7 @@ private suspend fun saveFile(app: MainActivity, url: String, name: String, agent
         val guide = withContext(Dispatchers.IO) {
             val raw = File(Library.guideDir(id), "import")
             val type = Saver.download(url, raw, agent, null)
-            Importer.fromFile(raw, Uri.decode(name), type, id, gameId, url)
+            Importer.fromFile(raw, Uri.decode(name), type, id, gameId, url) { ensureActive() }
         }
         Library.add(guide)
         app.say(tr("Saved \"{0}\"", guide.title))
@@ -367,7 +368,7 @@ private suspend fun saveFile(app: MainActivity, url: String, name: String, agent
         throw e
     } catch (e: IOException) {
         withContext(Dispatchers.IO) { Library.guideDir(id).deleteRecursively() }
-        app.say(tr("{0} could not be downloaded: {1}", name, e.message))
+        app.say(tr("{0} could not be downloaded: {1}", name, e.reason))
     } finally {
         status(null)
     }

@@ -243,7 +243,7 @@ object ManualRun {
                         failed = 0
                     } catch (e: IOException) {
                         row.state = State.FAILED
-                        if ("ENOSPC" in e.message.orEmpty()) return@launch say(tr("There is no room left on this device"))
+                        if (e.isFull) return@launch say(tr("There is no room left on this device"))
                         if (++failed == 3) return@launch say(tr("The connection failed"))
                     } catch (e: JSONException) { // The archive's page about this one is broken. The next may be fine.
                         row.state = State.FAILED

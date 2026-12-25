@@ -230,7 +230,7 @@ object Romm {
             explained {
                 Net.download(url(address(c), document.path), raw, bearer(Accounts.get(c, Accounts.ROMM_TOKEN))) { if (document.bytes > 0) progress(it.toFloat() / document.bytes) }
             }
-            return Importer.fromFile(raw, document.fileName, null, id, gameId, document.source).copy(title = document.title)
+            return Importer.fromFile(raw, document.fileName, null, id, gameId, document.source) { progress(1f) }.copy(title = document.title)
         } catch (e: Exception) {
             dir.deleteRecursively()
             throw e
